@@ -36,4 +36,8 @@ if [ ! -f "$M/$P/encoder.int8.onnx" ]; then
 fi
 
 echo "Abriendo JM Copilot…"
-npm start
+# Se abre como app propia (no desde Terminal) para que macOS use el permiso de «Electron»
+# en Grabación de pantalla y audio del sistema, y no se lo pida a Terminal.
+osascript -e 'tell application "Electron" to quit' >/dev/null 2>&1
+open -n node_modules/electron/dist/Electron.app --args "$PWD"
+echo "Listo. Ya puedes cerrar esta ventana."
