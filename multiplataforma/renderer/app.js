@@ -7,6 +7,8 @@ let cfg = {};
 let session = null;   // { stream, ctx, ws, keepAlive }
 let state = new TranscriptState();
 let copilotRequest = 0;
+let wantListening = false; // true mientras el usuario quiere escuchar: se reconecta sola si se corta
+let retryTimer = null;
 
 const MAX_LINES = 60;
 const MIN_QUESTION_WORDS = 4;
@@ -39,7 +41,7 @@ async function loadSources() {
 
 async function openSettings() {
   for (const k of ['anthropicKey', 'deepgramKey', 'profile']) $(k).value = cfg[k] || '';
-  for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop']) $(k).checked = !!cfg[k];
+  for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop', 'autoStart']) $(k).checked = !!cfg[k];
   await loadSources();
   $('settings').showModal();
 }
@@ -53,6 +55,7 @@ async function saveSettings() {
     copilot: $('copilot').checked,
     hideFromCapture: $('hideFromCapture').checked,
     alwaysOnTop: $('alwaysOnTop').checked,
+    autoStart: $('autoStart').checked,
   });
   setStatus(session ? 'Escuchando' : 'Ajustes guardados', session ? 'live' : '');
 }
@@ -64,7 +67,11 @@ async function getAudioStream() {
   if (cfg.source && cfg.source !== 'system') {
     return navigator.mediaDevices.getUserMedia({ audio: { ...raw, deviceId: { exact: cfg.source } } });
   }
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  // Si el sistema no responde (por ejemplo, falta un permiso), no se queda colgada.
+  const stream = await Promise.race([
+    navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('el sistema no respondió; revisa el permiso de grabación de pantalla y audio')), 8000)),
+  ]);
   stream.getVideoTracks().forEach(t => t.stop()); // solo interesa el audio
   if (stream.getAudioTracks().length === 0) throw new Error('El sistema no entregó audio. Revisa los permisos o usa BlackHole / VB-Cable.');
   return stream;
@@ -72,6 +79,9 @@ async function getAudioStream() {
 
 async function start() {
   if (!cfg.deepgramKey) { setStatus('Falta la clave de Deepgram (⚙ Ajustes).', 'error'); return; }
+  wantListening = true;
+  clearTimeout(retryTimer);
+  $('startBtn').textContent = 'Detener';
   setStatus('Conectando…');
   try {
     const stream = await getAudioStream();
@@ -86,18 +96,38 @@ async function start() {
     ws.onopen = () => setStatus('Escuchando', 'live');
     ws.onmessage = e => { try { onDeepgram(JSON.parse(e.data)); } catch { /* mensaje no JSON */ } };
     ws.onerror = () => setStatus('Error de conexión con Deepgram (¿clave correcta?).', 'error');
-    ws.onclose = ev => { if (session && session.ws === ws) { stop(); setStatus(`Deepgram cerró la conexión (${ev.code}).`, 'error'); } };
+    ws.onclose = ev => {
+      if (!session || session.ws !== ws) return;
+      teardown();
+      scheduleRetry(`Se cortó la conexión (${ev.code}).`);
+    };
     const keepAlive = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, 8000);
 
     session = { stream, ctx, ws, keepAlive };
     state = new TranscriptState();
     $('startBtn').textContent = 'Detener';
   } catch (err) {
-    setStatus('No se pudo capturar el audio: ' + err.message, 'error');
+    scheduleRetry('No se pudo capturar el audio: ' + err.message);
   }
 }
 
+/** Reintenta cada 5 s mientras el usuario quiera escuchar (internet que se cae, Deepgram que corta…). */
+function scheduleRetry(reason) {
+  if (!wantListening) return;
+  setStatus(reason + ' Reintentando en 5 s…', 'error');
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => { if (wantListening && !session) start(); }, 5000);
+}
+
 function stop() {
+  wantListening = false;
+  clearTimeout(retryTimer);
+  teardown();
+  $('startBtn').textContent = 'Escuchar';
+  setStatus('Detenido');
+}
+
+function teardown() {
   if (!session) return;
   const s = session;
   session = null;
@@ -107,8 +137,7 @@ function stop() {
   s.stream.getTracks().forEach(t => t.stop());
   s.ctx.close();
   $('interim').textContent = '';
-  $('startBtn').textContent = 'Escuchar';
-  setStatus('Detenido');
+  if (!wantListening) $('startBtn').textContent = 'Escuchar';
 }
 
 // ───────────── subtítulos y copiloto ─────────────
@@ -169,7 +198,7 @@ async function askCopilot(question, context) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   cfg = await window.jmc.getConfig();
-  $('startBtn').onclick = () => (session ? stop() : start());
+  $('startBtn').onclick = () => (session || wantListening ? stop() : start());
   $('settingsBtn').onclick = openSettings;
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') saveSettings(); });
   $('askForm').onsubmit = e => {
@@ -180,4 +209,5 @@ window.addEventListener('DOMContentLoaded', async () => {
     $('askInput').value = '';
   };
   if (!cfg.anthropicKey || !cfg.deepgramKey) setStatus('Primero abre ⚙ Ajustes y pega tus claves.');
+  else if (cfg.autoStart) start(); // escucha sola al abrir: WhatsApp, Meet, Teams, Zoom, películas… todo lo que suene
 });

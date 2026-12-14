@@ -13,6 +13,7 @@ const DEFAULTS = {
   hideFromCapture: true,
   alwaysOnTop: true,
   copilot: true,
+  autoStart: true,
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
