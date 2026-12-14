@@ -88,6 +88,8 @@
                         <ComboBox x:Name="ModeCombo" Width="230"
                                   ToolTip="Sugerir: al oír una pregunta que encaja con el banco te muestra la respuesta; la envías con Ctrl+Alt+Enter. Automático: la envía sola tras una cuenta atrás que puedes cancelar con Ctrl+Alt+*." />
                         <CheckBox x:Name="VoiceCmdCheck" Content="Comandos de voz («banco, saludo»)" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="#FFE8E8E8" />
+                        <CheckBox x:Name="HideCaptureCheck" Content="Ocultar al compartir pantalla" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="#FFE8E8E8"
+                                  ToolTip="Tú ves la ventana, pero no aparece cuando compartes o grabas la pantalla (Zoom, Teams, Meet, OBS)." />
                     </StackPanel>
                 </StackPanel>
             </Border>

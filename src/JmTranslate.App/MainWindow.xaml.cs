@@ -56,6 +56,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        CaptureGuard.Install(_settings.HideFromCapture);
         InitializeComponent();
         Lines.ItemsSource = _lines;
         _phraseAudio = new PhraseAudio(_mt);
@@ -206,6 +207,7 @@ public partial class MainWindow : Window
         _settings.Compact = _compact;
         _settings.AnswerMode = _answerMode;
         _settings.VoiceCommands = _voiceCommandsOn;
+        _settings.HideFromCapture = CaptureGuard.Enabled;
         _settings.Save();
     }
 

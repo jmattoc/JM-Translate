@@ -39,6 +39,15 @@ public partial class MainWindow
         VoiceCmdCheck.IsChecked = _voiceCommandsOn = _settings.VoiceCommands;
         VoiceCmdCheck.Click += (_, _) => _voiceCommandsOn = VoiceCmdCheck.IsChecked == true;
 
+        HideCaptureCheck.IsChecked = CaptureGuard.Enabled;
+        HideCaptureCheck.Click += (_, _) =>
+        {
+            var on = HideCaptureCheck.IsChecked == true;
+            SetStatus(CaptureGuard.Set(on)
+                ? (on ? "Ventanas ocultas al compartir pantalla." : "Ventanas visibles al compartir pantalla.")
+                : "Este Windows no permite ocultar ventanas de la captura (requiere Windows 10 2004 o posterior).");
+        };
+
         _suggestTimer.Tick += (_, _) => SuggestionTick();
         _suggestTimer.Start();
     }
