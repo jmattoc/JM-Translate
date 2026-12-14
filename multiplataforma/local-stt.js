@@ -43,7 +43,7 @@ class LocalStt {
       },
     });
     this.vad = new sherpa.Vad({
-      sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.4, maxSpeechDuration: 12, windowSize: 512 },
+      sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.4, maxSpeechDuration: 6, windowSize: 512 },
       sampleRate: RATE,
       numThreads: 1,
     }, 60);
