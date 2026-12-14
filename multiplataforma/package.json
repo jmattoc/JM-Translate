@@ -21,6 +21,7 @@
       "preload.js",
       "ai.js",
       "local-stt.js",
+      "phone.js",
       "stt-worker.js",
       "renderer/**",
       "models/**"
