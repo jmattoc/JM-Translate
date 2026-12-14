@@ -13,7 +13,9 @@ fi
 echo "Node $(node -v)"
 
 if [ -d jm-translate/.git ]; then
-  echo "Actualizando…"; git -C jm-translate pull --ff-only || echo "(no se pudo actualizar; sigo con la versión que tienes)"
+  echo "Actualizando…"
+  git -C jm-translate checkout -- multiplataforma/package-lock.json 2>/dev/null  # npm lo reescribe; no es un cambio tuyo
+  git -C jm-translate pull --ff-only || echo "(no se pudo actualizar; sigo con la versión que tienes)"
 else
   echo "Descargando…"; git clone https://github.com/jmattoc/jm-translate.git
 fi
