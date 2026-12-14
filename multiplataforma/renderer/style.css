@@ -44,3 +44,6 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 .copilot-actions button { padding: 3px 10px; font-size: 12px; }
 .prep-list { max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .prep-item { text-align: left; font-size: 13px; }
+.copilot .keys { font-size: 15px; color: #9fd3ff; margin-top: 4px; }
+.copilot.view-keys .keys { font-size: 24px; font-weight: 700; color: #fff; line-height: 1.5; }
+.copilot.view-keys .en { font-size: 14px; font-weight: 400; color: #c8c8c8; }

@@ -27,6 +27,15 @@ test('speech_final cierra el turno y el contexto guarda lo anterior', () => {
   assert.deepStrictEqual(s.handle(res('', true, true)), [], 'resultado vacío sin pendiente');
 });
 
+test('responder ya: toma lo dicho aunque no haya pausa', () => {
+  const s = new TranscriptState();
+  s.handle(res('Tell me about a time', true));
+  s.pendingQuestion = (s.pendingQuestion + ' ' + 'you had a conflict').trim(); // lo que hace answerNow con el texto provisional
+  const ev = s._turnEnd();
+  assert.strictEqual(ev[0].question, 'Tell me about a time you had a conflict');
+  assert.deepStrictEqual(s._turnEnd(), []);
+});
+
 test('URL de Deepgram con parámetros de streaming', () => {
   const u = new URL(deepgramUrl());
   assert.strictEqual(u.host, 'api.deepgram.com');
@@ -46,7 +55,7 @@ test('copiloto en streaming, traducción y preparación contra una API simulada'
       const sys = r.system.map ? r.system.map(b => b.text).join('') : r.system;
       let text;
       if (sys.includes('30 questions')) text = 'Here: [{"q":"Tell me about yourself","qes":"Háblame de ti","en":"I am a Tech Lead.","pron":"ai am a TEK lid","es":"Soy Tech Lead."}]';
-      else if (sys.includes('PROFILE')) text = 'EN: I lead a team of ten people.\nPRON: ai lid a tim ov ten PI-pol\nES: Lidero un equipo de diez personas.\nHINT: tamaño del equipo';
+      else if (sys.includes('PROFILE')) text = 'KEYS: team of ten → Contasis\nEN: I lead a team of ten people.\nPRON: ai lid a tim ov ten PI-pol\nES: Lidero un equipo de diez personas.\nHINT: tamaño del equipo';
       else text = 'Cuéntame de tu último proyecto.';
       if (r.stream) {
         resp.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -71,6 +80,7 @@ test('copiloto en streaming, traducción y preparación contra una API simulada'
   assert.strictEqual(c.pron, 'ai lid a tim ov ten PI-pol');
   assert.strictEqual(c.es, 'Lidero un equipo de diez personas.');
   assert.strictEqual(c.hint, 'tamaño del equipo');
+  assert.strictEqual(c.keys, 'team of ten → Contasis');
   assert.ok(partials.length > 3, 'llegó en varios trozos');
   assert.ok(partials.some(p => p.en && p.en.length < c.en.length), 'el inglés se vio a medias antes de terminar');
   const sys = seen[0].r.system[0];
@@ -90,8 +100,9 @@ test('copiloto en streaming, traducción y preparación contra una API simulada'
 
 test('lectura de la respuesta: completa, a medias, SKIP y sin formato', () => {
   const { parseCopilotReply } = require('../ai.js');
-  assert.deepStrictEqual(parseCopilotReply('EN: Hi there.\nPRON: jai der\nES: Hola.\nHINT: saludo'), { en: 'Hi there.', pron: 'jai der', es: 'Hola.', hint: 'saludo', skip: false });
-  assert.deepStrictEqual(parseCopilotReply('EN: I have mor'), { en: 'I have mor', pron: '', es: '', hint: '', skip: false });
+  assert.deepStrictEqual(parseCopilotReply('KEYS: hi → hello\nEN: Hi there.\nPRON: jai der\nES: Hola.\nHINT: saludo'), { keys: 'hi → hello', en: 'Hi there.', pron: 'jai der', es: 'Hola.', hint: 'saludo', skip: false });
+  assert.deepStrictEqual(parseCopilotReply('KEYS: one → tw'), { keys: 'one → tw', en: '', pron: '', es: '', hint: '', skip: false });
+  assert.deepStrictEqual(parseCopilotReply('KEYS: a\nEN: I have mor'), { keys: 'a', en: 'I have mor', pron: '', es: '', hint: '', skip: false });
   assert.strictEqual(parseCopilotReply('SKIP').skip, true);
   assert.strictEqual(parseCopilotReply('Just text').en, 'Just text');
 });

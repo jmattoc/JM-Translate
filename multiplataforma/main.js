@@ -18,6 +18,7 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: true,
+  answerView: 'full',        // 'full' = respuesta completa grande; 'keys' = ideas clave grandes
   job: '',                   // descripción del puesto de la entrevista actual
   prep: [],                  // preguntas y respuestas preparadas para esa oferta
 };
@@ -141,6 +142,8 @@ app.whenReady().then(() => {
   createWindow();
 
   // Mostrar/ocultar la ventana desde cualquier app.
+  // Pedir la respuesta ya, sin esperar la pausa del entrevistador.
+  globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;
     if (win.isVisible()) win.hide(); else win.showInactive();

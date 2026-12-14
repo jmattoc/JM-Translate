@@ -15,7 +15,8 @@ Rules:
 - If the interviewer is not asking anything (small talk, "can you hear me?", sharing screen), give a very short natural reply.
 - If the interviewer's words are not in English, or are clearly not addressed to the candidate (an ad, a video, background noise), reply with exactly: SKIP
 
-Reply with exactly these four lines and nothing else, in this order:
+Reply with exactly these five lines and nothing else, in this order:
+KEYS: <3 to 5 very short English key phrases that outline the answer, separated by " → ", e.g. "Keycloak SSO → 6 apps → one login → fewer support tickets">
 EN: <answer in English>
 PRON: <the same English answer written so a Spanish speaker can read it aloud, Spanish spelling, stressed syllable in CAPITALS, e.g. "ai jav mor dan TÉR-tin yirs ov ex-PI-rien-s">
 ES: <the same answer in Spanish>
@@ -28,7 +29,7 @@ Reply ONLY with the translation, nothing else.`;
 const PREP_RULES = `You prepare a Spanish-speaking candidate (basic spoken English) for a job interview in English.
 Using the TARGET JOB and the candidate PROFILE, write the 30 questions this interviewer is most likely to ask (mix: introduction, experience, leadership, architecture/technical for this stack, behavioral/STAR, salary/availability, questions for them).
 For each, write the candidate's answer following these rules: first person, ONLY facts from the profile, simple B1 English, 2-4 short sentences, at most 60 words.
-Reply ONLY with a JSON array, no other text: [{"q": "<question in English>", "qes": "<question in Spanish>", "en": "<answer>", "pron": "<answer in Spanish-style spelling for pronunciation, stressed syllable in CAPITALS>", "es": "<answer in Spanish>"}]`;
+Reply ONLY with a JSON array, no other text: [{"q": "<question in English>", "qes": "<question in Spanish>", "keys": "<3-5 short English key phrases separated by ' → '>", "en": "<answer>", "pron": "<answer in Spanish-style spelling for pronunciation, stressed syllable in CAPITALS>", "es": "<answer in Spanish>"}]`;
 
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
@@ -60,13 +61,13 @@ function buildPrepRequest(profile, job, model) {
 /** Lee la respuesta del copiloto (líneas EN/PRON/ES/HINT), también a medias mientras llega en streaming. */
 function parseCopilotReply(text) {
   const t = String(text || '');
-  if (/^\s*SKIP\b/.test(t)) return { en: '', es: '', pron: '', hint: '', skip: true };
+  if (/^\s*SKIP\b/.test(t)) return { keys: '', en: '', es: '', pron: '', hint: '', skip: true };
   const field = name => {
-    const m = t.match(new RegExp(`(?:^|\\n)\\s*${name}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:EN|PRON|ES|HINT):|$)`));
+    const m = t.match(new RegExp(`(?:^|\\n)\\s*${name}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:KEYS|EN|PRON|ES|HINT):|$)`));
     return m ? m[1].trim() : '';
   };
-  const out = { en: field('EN'), pron: field('PRON'), es: field('ES'), hint: field('HINT'), skip: false };
-  if (!out.en && !/(?:^|\n)\s*(EN|PRON|ES|HINT):/.test(t)) out.en = t.trim(); // respuesta sin formato: se muestra igual
+  const out = { keys: field('KEYS'), en: field('EN'), pron: field('PRON'), es: field('ES'), hint: field('HINT'), skip: false };
+  if (!out.en && !/(?:^|\n)\s*(KEYS|EN|PRON|ES|HINT):/.test(t)) out.en = t.trim(); // respuesta sin formato: se muestra igual
   return out;
 }
 

@@ -16,6 +16,7 @@ app.on('browser-window-created', (_e, win) => {
       document.getElementById('copilotBox').classList.remove('hidden');
       document.getElementById('copilotHint').textContent = 'Preguntaron: decisión de arquitectura · 1.3 s';
       document.getElementById('copilotEn').textContent = 'At Contasis I moved old PHP systems to React and microservices. Heavy jobs run in workers on a separate server. Now the services are reusable and easier to maintain.';
+      document.getElementById('copilotKeys').textContent = '🔑 PHP legacy → React + microservices → workers on separate server → reusable, faster';
       document.getElementById('copilotPron').textContent = '🗣 at kon-TA-sis ai muvd old pi-eich-PI SIS-tems tu ri-AKT and MAI-kro-ser-vi-ses.';
       document.getElementById('copilotEs').textContent = 'En Contasis migré sistemas PHP antiguos a React y microservicios. Los procesos pesados corren en workers en otro servidor. Ahora los servicios son reutilizables y más fáciles de mantener.';
       const l = document.getElementById('lines');
@@ -25,6 +26,9 @@ app.on('browser-window-created', (_e, win) => {
       true`);
     await new Promise(r => setTimeout(r, 300));
     fs.writeFileSync(path.join(out, 'jmc-live.png'), (await win.webContents.capturePage()).toPNG());
+    await win.webContents.executeJavaScript(`document.getElementById('viewBtn').click(); true`);
+    await new Promise(r => setTimeout(r, 500));
+    fs.writeFileSync(path.join(out, 'jmc-keys.png'), (await win.webContents.capturePage()).toPNG());
     await win.webContents.executeJavaScript(`document.getElementById('settingsBtn').click(); true`);
     await new Promise(r => setTimeout(r, 1200));
     fs.writeFileSync(path.join(out, 'jmc-settings.png'), (await win.webContents.capturePage()).toPNG());

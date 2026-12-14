@@ -11,16 +11,18 @@
   <header>
     <button id="startBtn" class="primary">Escuchar</button>
     <span id="status" class="status">Detenido</span>
+    <button id="answerNowBtn" title="Pedir la respuesta ya, sin esperar la pausa (Cmd/Ctrl+Option+K)">⚡ Responder</button>
     <button id="prepOpenBtn" title="Preguntas preparadas para esta oferta">📋 Práctica</button>
     <button id="settingsBtn" title="Ajustes">⚙</button>
   </header>
 
   <section id="copilotBox" class="copilot hidden">
     <div id="copilotHint" class="hint"></div>
+    <div id="copilotKeys" class="keys"></div>
     <div id="copilotEn" class="en"></div>
     <div id="copilotPron" class="pron"></div>
     <div id="copilotEs" class="es"></div>
-    <div class="copilot-actions"><button id="speakBtn" title="Escuchar cómo se pronuncia (usa audífonos)">🔊 Escuchar</button><button id="slowBtn" title="Más lento">🐢 Lento</button></div>
+    <div class="copilot-actions"><button id="viewBtn" title="Cambiar entre respuesta completa e ideas clave">🔑 Ideas clave</button><button id="speakBtn" title="Escuchar cómo se pronuncia (usa audífonos)">🔊 Escuchar</button><button id="slowBtn" title="Más lento">🐢 Lento</button></div>
   </section>
 
   <section id="lines" class="lines"></section>
@@ -60,7 +62,7 @@
       <label class="check"><input id="hideFromCapture" type="checkbox"> Ocultar al compartir pantalla</label>
       <label class="check"><input id="alwaysOnTop" type="checkbox"> Siempre encima</label>
       <label class="check"><input id="autoStart" type="checkbox"> Escuchar al abrir (y reconectar sola si se corta)</label>
-      <p class="note">Atajo para mostrar u ocultar la ventana: Ctrl+Alt+J (en Mac, Cmd+Option+J).</p>
+      <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K).</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
     </form>
   </dialog>

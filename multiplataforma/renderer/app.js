@@ -222,6 +222,7 @@ function maybeAskCopilot(question, context) {
 }
 
 function showAnswer(r) {
+  $('copilotKeys').textContent = r.keys ? '🔑 ' + r.keys : '';
   $('copilotEn').textContent = r.en || '';
   $('copilotPron').textContent = r.pron ? '🗣 ' + r.pron : '';
   $('copilotEs').textContent = r.es || '';
@@ -251,6 +252,24 @@ async function askCopilot(question, context) {
     window.jmc.log('COPILOTO ERROR ' + err.message);
     $('copilotEs').textContent = err.message;
   }
+}
+
+// Vista: respuesta completa grande, o ideas clave grandes (para decirlo con tus palabras).
+function applyView() {
+  const keys = cfg.answerView === 'keys';
+  $('copilotBox').classList.toggle('view-keys', keys);
+  $('viewBtn').textContent = keys ? '📝 Completa' : '🔑 Ideas clave';
+}
+
+/** Pide la respuesta ya, con lo que el entrevistador lleva dicho (aunque no haya hecho pausa). */
+function answerNow() {
+  const interim = $('interim').textContent.trim();
+  if (interim) state.pendingQuestion = (state.pendingQuestion + ' ' + interim).trim();
+  const ev = state._turnEnd();
+  if (ev.length) { window.jmc.log('RESPONDER YA ' + ev[0].question); askCopilot(ev[0].question, ev[0].context); return; }
+  const last = state.context[state.context.length - 1]; // nada nuevo: vuelve a responder lo último
+  if (last) askCopilot(last, state.context.slice(-7, -1));
+  else setStatus('Todavía no escuché ninguna pregunta.');
 }
 
 // El inglés aparece mientras la IA lo escribe.
@@ -310,6 +329,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   $('prepOpenBtn').onclick = () => { renderPrep(); $('prep').showModal(); };
   $('prepBtn').onclick = generatePrep;
   $('prepCloseBtn').onclick = () => $('prep').close();
+  $('answerNowBtn').onclick = answerNow;
+  window.jmc.onAnswerHotkey(answerNow);
+  $('viewBtn').onclick = async () => { cfg = await window.jmc.setConfig({ answerView: cfg.answerView === 'keys' ? 'full' : 'keys' }); applyView(); };
+  applyView();
   window.jmc.onCopilotPartial(onCopilotPartial);
   $('speakBtn').onclick = () => speak(0.9);
   $('slowBtn').onclick = () => speak(0.65);

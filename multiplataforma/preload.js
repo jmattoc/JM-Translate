@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('jmc', {
   copilot: (id, question, context) => ipcRenderer.invoke('ai:copilot', id, question, context),
   onCopilotPartial: cb => ipcRenderer.on('ai:copilot-partial', (_e, id, partial) => cb(id, partial)),
   prepare: () => ipcRenderer.invoke('ai:prepare'),
+  onAnswerHotkey: cb => ipcRenderer.on('hotkey:answer', () => cb()),
   localAvailable: () => ipcRenderer.invoke('stt:local-available'),
   sttStart: () => ipcRenderer.invoke('stt:start'),
   sttAudio: buf => ipcRenderer.send('stt:audio', buf),
