@@ -42,3 +42,5 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 .copilot .pron { font-size: 15px; color: #f0d28a; margin-top: 6px; font-family: ui-monospace, Menlo, monospace; }
 .copilot-actions { display: flex; gap: 6px; margin-top: 8px; }
 .copilot-actions button { padding: 3px 10px; font-size: 12px; }
+.prep-list { max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.prep-item { text-align: left; font-size: 13px; }

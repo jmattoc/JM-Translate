@@ -11,6 +11,7 @@
   <header>
     <button id="startBtn" class="primary">Escuchar</button>
     <span id="status" class="status">Detenido</span>
+    <button id="prepOpenBtn" title="Preguntas preparadas para esta oferta">📋 Práctica</button>
     <button id="settingsBtn" title="Ajustes">⚙</button>
   </header>
 
@@ -52,6 +53,9 @@
       <label>Tu perfil (CV, logros, historias)
         <textarea id="profile" rows="8" placeholder="Pega aquí tu base de entrevista (mi-base-entrevista.txt)"></textarea>
       </label>
+      <label>Puesto de la próxima entrevista (pega la descripción de la oferta)
+        <textarea id="job" rows="5" placeholder="Ej.: Tech Lead .NET + AWS, remoto, para fintech de EE. UU.… (pega el aviso completo)"></textarea>
+      </label>
       <label class="check"><input id="copilot" type="checkbox"> Copiloto IA (propone respuestas)</label>
       <label class="check"><input id="hideFromCapture" type="checkbox"> Ocultar al compartir pantalla</label>
       <label class="check"><input id="alwaysOnTop" type="checkbox"> Siempre encima</label>
@@ -59,6 +63,13 @@
       <p class="note">Atajo para mostrar u ocultar la ventana: Ctrl+Alt+J (en Mac, Cmd+Option+J).</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
     </form>
+  </dialog>
+
+  <dialog id="prep">
+    <h2>Práctica para esta oferta</h2>
+    <p class="note" id="prepCount"></p>
+    <div id="prepList" class="prep-list"></div>
+    <menu><button id="prepBtn" type="button">Preparar 30 preguntas para esta oferta</button><button id="prepCloseBtn" type="button">Cerrar</button></menu>
   </dialog>
 
   <script src="transcript.js"></script>

@@ -18,6 +18,8 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: true,
+  job: '',                   // descripción del puesto de la entrevista actual
+  prep: [],                  // preguntas y respuestas preparadas para esa oferta
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -127,7 +129,14 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
-  ipcMain.handle('ai:copilot', (_e, question, context) => ai.copilot(cfg, question, context));
+  ipcMain.handle('ai:copilot', (e, id, question, context) =>
+    ai.copilot(cfg, question, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }));
+  ipcMain.handle('ai:prepare', async () => {
+    const prep = await ai.prepare(cfg);
+    cfg = { ...cfg, prep };
+    saveConfig();
+    return prep;
+  });
 
   createWindow();
 

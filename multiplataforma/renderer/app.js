@@ -42,7 +42,7 @@ async function loadSources() {
 }
 
 async function openSettings() {
-  for (const k of ['anthropicKey', 'deepgramKey', 'profile']) $(k).value = cfg[k] || '';
+  for (const k of ['anthropicKey', 'deepgramKey', 'profile', 'job']) $(k).value = cfg[k] || '';
   $('engine').value = cfg.engine === 'deepgram' ? 'deepgram' : 'local';
   for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop', 'autoStart']) $(k).checked = !!cfg[k];
   await loadSources();
@@ -54,6 +54,7 @@ async function saveSettings() {
     anthropicKey: $('anthropicKey').value.trim(),
     deepgramKey: $('deepgramKey').value.trim(),
     profile: $('profile').value,
+    job: $('job').value,
     source: $('source').value,
     engine: $('engine').value,
     copilot: $('copilot').checked,
@@ -220,26 +221,29 @@ function maybeAskCopilot(question, context) {
   askCopilot(question, context);
 }
 
+function showAnswer(r) {
+  $('copilotEn').textContent = r.en || '';
+  $('copilotPron').textContent = r.pron ? '🗣 ' + r.pron : '';
+  $('copilotEs').textContent = r.es || '';
+}
+
 async function askCopilot(question, context) {
   const id = ++copilotRequest;
   $('copilotBox').classList.remove('hidden');
   $('copilotHint').textContent = 'Copiloto pensando…';
-  $('copilotEn').textContent = '';
-  $('copilotEs').textContent = '';
-  $('copilotPron').textContent = '';
+  showAnswer({});
   try {
-    const r = await window.jmc.copilot(question, context);
+    const r = await window.jmc.copilot(id, question, context);
     if (id !== copilotRequest) return; // ya llegó otra pregunta
     if (r.skip) { // no era una pregunta para ti (anuncio, video, otro idioma)
       window.jmc.log(`COPILOTO omitido [${question}]`);
       $('copilotBox').classList.add('hidden');
       return;
     }
-    $('copilotHint').textContent = (r.hint ? 'Preguntaron: ' + r.hint : 'Respuesta sugerida') + ` · ${(r.ms / 1000).toFixed(1)} s`;
-    $('copilotEn').textContent = r.en;
-    window.jmc.log(`COPILOTO (${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
-    $('copilotEs').textContent = r.es;
-    $('copilotPron').textContent = r.pron ? '🗣 ' + r.pron : '';
+    $('copilotHint').textContent = (r.hint ? 'Preguntaron: ' + r.hint : 'Respuesta sugerida')
+      + ` · empezó en ${(r.firstMs / 1000).toFixed(1)} s`;
+    showAnswer(r);
+    window.jmc.log(`COPILOTO (primer texto ${r.firstMs} ms, total ${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
     window.jmc.log(`PRONUNCIACION ${r.pron}`);
   } catch (err) {
     if (id !== copilotRequest) return;
@@ -249,6 +253,53 @@ async function askCopilot(question, context) {
   }
 }
 
+// El inglés aparece mientras la IA lo escribe.
+function onCopilotPartial(id, partial) {
+  if (id !== copilotRequest || partial.skip) return;
+  if (partial.en) $('copilotHint').textContent = 'Respuesta sugerida (escribiendo…)';
+  showAnswer(partial);
+}
+
+// ───────────── preparación para una oferta ─────────────
+
+function renderPrep() {
+  const list = $('prepList');
+  list.innerHTML = '';
+  const prep = cfg.prep || [];
+  $('prepCount').textContent = prep.length ? `${prep.length} preguntas preparadas` : 'Todavía no hay preguntas preparadas.';
+  prep.forEach((x, i) => {
+    const item = document.createElement('button');
+    item.className = 'prep-item';
+    item.type = 'button';
+    item.textContent = `${i + 1}. ${x.q}` + (x.qes ? `  ·  ${x.qes}` : '');
+    item.onclick = () => {
+      $('prep').close();
+      copilotRequest++;
+      $('copilotBox').classList.remove('hidden');
+      $('copilotHint').textContent = 'Práctica: ' + x.q;
+      showAnswer(x);
+    };
+    list.append(item);
+  });
+}
+
+async function generatePrep() {
+  if (!cfg.job || !cfg.job.trim()) { $('prepCount').textContent = 'Primero pega la descripción del puesto en ⚙ Ajustes.'; return; }
+  $('prepBtn').disabled = true;
+  $('prepCount').textContent = 'Preparando 30 preguntas con tus respuestas… (≈1 minuto)';
+  try {
+    cfg.prep = await window.jmc.prepare();
+    window.jmc.log(`PREPARACION ${cfg.prep.length} preguntas`);
+  } catch (err) {
+    $('prepCount').textContent = 'No se pudo preparar: ' + err.message;
+    window.jmc.log('PREPARACION ERROR ' + err.message);
+    $('prepBtn').disabled = false;
+    return;
+  }
+  $('prepBtn').disabled = false;
+  renderPrep();
+}
+
 // ───────────── arranque ─────────────
 
 window.addEventListener('DOMContentLoaded', async () => {
@@ -256,6 +307,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.jmc.onStt(onDeepgram, err => { if (session && session.local) { teardown(); scheduleRetry('Motor de voz: ' + err + '.'); } });
   $('startBtn').onclick = () => (session || wantListening ? stop() : start());
   $('settingsBtn').onclick = openSettings;
+  $('prepOpenBtn').onclick = () => { renderPrep(); $('prep').showModal(); };
+  $('prepBtn').onclick = generatePrep;
+  $('prepCloseBtn').onclick = () => $('prep').close();
+  window.jmc.onCopilotPartial(onCopilotPartial);
   $('speakBtn').onclick = () => speak(0.9);
   $('slowBtn').onclick = () => speak(0.65);
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') saveSettings(); });

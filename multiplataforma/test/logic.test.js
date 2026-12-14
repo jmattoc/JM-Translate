@@ -35,7 +35,7 @@ test('URL de Deepgram con parámetros de streaming', () => {
   assert.strictEqual(u.searchParams.get('utterance_end_ms'), '1000');
 });
 
-test('copiloto y traducción contra una API simulada', async () => {
+test('copiloto en streaming, traducción y preparación contra una API simulada', async () => {
   const seen = [];
   const server = http.createServer((req, resp) => {
     let body = '';
@@ -43,33 +43,55 @@ test('copiloto y traducción contra una API simulada', async () => {
     req.on('end', () => {
       const r = JSON.parse(body);
       seen.push({ key: req.headers['x-api-key'], ver: req.headers['anthropic-version'], r });
-      const text = r.system.includes('PROFILE')
-        ? 'Sure:\n```json\n{"en":"I lead a team of ten people.","es":"Lidero un equipo de diez personas.","hint":"tamaño del equipo"}\n```'
-        : 'Cuéntame de tu último proyecto.';
-      resp.end(JSON.stringify({ content: [{ type: 'text', text }] }));
+      const sys = r.system.map ? r.system.map(b => b.text).join('') : r.system;
+      let text;
+      if (sys.includes('30 questions')) text = 'Here: [{"q":"Tell me about yourself","qes":"Háblame de ti","en":"I am a Tech Lead.","pron":"ai am a TEK lid","es":"Soy Tech Lead."}]';
+      else if (sys.includes('PROFILE')) text = 'EN: I lead a team of ten people.\nPRON: ai lid a tim ov ten PI-pol\nES: Lidero un equipo de diez personas.\nHINT: tamaño del equipo';
+      else text = 'Cuéntame de tu último proyecto.';
+      if (r.stream) {
+        resp.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (let i = 0; i < text.length; i += 7) {
+          resp.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 7) } })}\n\n`);
+        }
+        resp.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+      } else {
+        resp.end(JSON.stringify({ content: [{ type: 'text', text }] }));
+      }
     });
   });
   await new Promise(r => server.listen(0, r));
   process.env.JMC_ANTHROPIC_URL = `http://127.0.0.1:${server.address().port}`;
   delete require.cache[require.resolve('../ai.js')];
   const ai = require('../ai.js');
-  const cfg = { anthropicKey: 'k', model: 'claude-haiku-5-5', profile: 'Tech Lead at Contasis, team of 10.' };
+  const cfg = { anthropicKey: 'k', model: 'claude-haiku-5-5', profile: 'Tech Lead at Contasis, team of 10.', job: 'Tech Lead .NET AWS' };
 
-  const c = await ai.copilot(cfg, 'How big is your team?', ['Hello']);
+  const partials = [];
+  const c = await ai.copilot(cfg, 'How big is your team?', ['Hello'], p => partials.push(p));
   assert.strictEqual(c.en, 'I lead a team of ten people.');
+  assert.strictEqual(c.pron, 'ai lid a tim ov ten PI-pol');
+  assert.strictEqual(c.es, 'Lidero un equipo de diez personas.');
   assert.strictEqual(c.hint, 'tamaño del equipo');
-  assert.ok(seen[0].r.system.endsWith('Tech Lead at Contasis, team of 10.'));
+  assert.ok(partials.length > 3, 'llegó en varios trozos');
+  assert.ok(partials.some(p => p.en && p.en.length < c.en.length), 'el inglés se vio a medias antes de terminar');
+  const sys = seen[0].r.system[0];
+  assert.ok(sys.text.includes('PROFILE:\nTech Lead at Contasis') && sys.text.includes('TARGET JOB:\nTech Lead .NET AWS'));
+  assert.deepStrictEqual(sys.cache_control, { type: 'ephemeral' });
   assert.match(seen[0].r.messages[0].content, /- Hello[\s\S]*Interviewer now: How big is your team\?/);
   assert.strictEqual(seen[0].key, 'k');
   assert.strictEqual(seen[0].ver, '2023-06-01');
 
   assert.strictEqual(await ai.translate(cfg, 'Tell me about your last project.'), 'Cuéntame de tu último proyecto.');
+  const prep = await ai.prepare(cfg);
+  assert.strictEqual(prep.length, 1);
+  assert.strictEqual(prep[0].qes, 'Háblame de ti');
   await assert.rejects(ai.copilot({ ...cfg, anthropicKey: '' }, 'x', []), /Falta la clave/);
   server.close();
 });
 
-test('respuesta sin JSON se muestra igual', () => {
+test('lectura de la respuesta: completa, a medias, SKIP y sin formato', () => {
   const { parseCopilotReply } = require('../ai.js');
-  assert.deepStrictEqual(parseCopilotReply('Just text'), { en: 'Just text', es: '', pron: '', hint: '', skip: false });
-  assert.strictEqual(parseCopilotReply('{"skip": true}').skip, true);
+  assert.deepStrictEqual(parseCopilotReply('EN: Hi there.\nPRON: jai der\nES: Hola.\nHINT: saludo'), { en: 'Hi there.', pron: 'jai der', es: 'Hola.', hint: 'saludo', skip: false });
+  assert.deepStrictEqual(parseCopilotReply('EN: I have mor'), { en: 'I have mor', pron: '', es: '', hint: '', skip: false });
+  assert.strictEqual(parseCopilotReply('SKIP').skip, true);
+  assert.strictEqual(parseCopilotReply('Just text').en, 'Just text');
 });
