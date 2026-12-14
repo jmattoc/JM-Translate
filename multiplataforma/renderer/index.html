@@ -34,7 +34,13 @@
       <label>Clave de Anthropic (copiloto y traducción)
         <input id="anthropicKey" type="password" placeholder="sk-ant-…" autocomplete="off">
       </label>
-      <label>Clave de Deepgram (voz a texto)
+      <label>Motor de voz a texto
+        <select id="engine">
+          <option value="local">En tu computadora (gratis, sin internet)</option>
+          <option value="deepgram">Deepgram (nube, necesita clave)</option>
+        </select>
+      </label>
+      <label>Clave de Deepgram (solo si eliges Deepgram)
         <input id="deepgramKey" type="password" autocomplete="off">
       </label>
       <label>Audio de la reunión

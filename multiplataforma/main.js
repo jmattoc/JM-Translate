@@ -1,8 +1,11 @@
 // JM Copilot: ventana flotante con subtítulos en español y copiloto de respuestas. Windows y Mac.
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut, utilityProcess } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const ai = require('./ai');
+const { modelsReady } = require('./local-stt');
+
+const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
 
 const DEFAULTS = {
   anthropicKey: '',
@@ -13,6 +16,7 @@ const DEFAULTS = {
   hideFromCapture: true,
   alwaysOnTop: true,
   copilot: true,
+  engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: true,
 };
 
@@ -71,6 +75,33 @@ app.whenReady().then(() => {
     applyWindowSettings();
     return cfg;
   });
+  // ── voz a texto local (proceso aparte) ──
+  let worker = null;
+  const killWorker = () => { if (worker) { try { worker.kill(); } catch { /* ya cerrado */ } worker = null; } };
+  ipcMain.handle('stt:local-available', () => modelsReady(MODELS_DIR));
+  ipcMain.handle('stt:start', e => new Promise(resolve => {
+    killWorker();
+    if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz: abre «Iniciar JM Copilot» para descargarlos.' });
+    const sender = e.sender;
+    worker = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-voz' });
+    let settled = false;
+    worker.on('message', m => {
+      if (m.type === 'ready' && !settled) { settled = true; resolve({ ok: true }); }
+      else if (m.type === 'error' && !settled) { settled = true; resolve({ ok: false, error: m.error }); }
+      else if (m.type === 'msg' && !sender.isDestroyed()) sender.send('stt:message', m.msg);
+      else if (m.type === 'error' && !sender.isDestroyed()) sender.send('stt:error', m.error);
+    });
+    worker.on('exit', code => {
+      if (!settled) { settled = true; resolve({ ok: false, error: `el motor de voz se cerró (${code})` }); }
+      else if (!sender.isDestroyed()) sender.send('stt:error', `el motor de voz se cerró (${code})`);
+      worker = null;
+    });
+    worker.postMessage({ type: 'init', modelsDir: MODELS_DIR });
+  }));
+  ipcMain.on('stt:audio', (_e, buf) => { if (worker) worker.postMessage({ type: 'audio', buf }); });
+  ipcMain.on('stt:stop', killWorker);
+  app.on('will-quit', killWorker);
+
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
   ipcMain.handle('ai:copilot', (_e, question, context) => ai.copilot(cfg, question, context));
 

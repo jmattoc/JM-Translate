@@ -1,0 +1,37 @@
+#!/bin/zsh
+# Descarga (o actualiza) JM Copilot, instala lo necesario, baja el motor de voz la primera vez y lo abre.
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
+export PATH="$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+cd "$HOME/Projects" || exit 1
+echo "== JM Copilot =="
+if ! command -v node >/dev/null; then
+  echo "No encontré Node.js. Instálalo desde https://nodejs.org (versión LTS) y vuelve a abrir este archivo."
+  read -k1 "?Pulsa una tecla para cerrar…"; exit 1
+fi
+echo "Node $(node -v)"
+
+if [ -d jm-translate/.git ]; then
+  echo "Actualizando…"; git -C jm-translate pull --ff-only || echo "(no se pudo actualizar; sigo con la versión que tienes)"
+else
+  echo "Descargando…"; git clone https://github.com/jmattoc/jm-translate.git
+fi
+
+cd jm-translate/multiplataforma || exit 1
+echo "Instalando dependencias…"
+npm install --no-audit --no-fund || { read -k1 "?Falló la instalación. Pulsa una tecla para cerrar…"; exit 1; }
+
+# Motor de voz local (gratis, sin internet durante la entrevista). Solo la primera vez: ~490 MB.
+M=models
+P=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+BASE=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+mkdir -p "$M"
+[ -f "$M/silero_vad.onnx" ] || curl -L --fail -o "$M/silero_vad.onnx" "$BASE/silero_vad.onnx"
+if [ ! -f "$M/$P/encoder.int8.onnx" ]; then
+  echo "Descargando el motor de voz (~490 MB, solo esta vez)…"
+  curl -L --fail -o "$M/$P.tar.bz2" "$BASE/$P.tar.bz2" && tar xjf "$M/$P.tar.bz2" -C "$M" && rm -f "$M/$P.tar.bz2"
+fi
+
+echo "Abriendo JM Copilot…"
+npm start

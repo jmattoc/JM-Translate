@@ -13,11 +13,12 @@ No envía voz sintética: para eso sigue JM-Translate en Windows.
 | Servicio | Para qué | Dónde | Costo aproximado |
 |---|---|---|---|
 | Anthropic (Claude) | Copiloto y traducción | console.anthropic.com → API Keys | Centavos por entrevista |
-| Deepgram | Voz a texto en streaming | console.deepgram.com → API Keys | ~0,5 USD por hora de entrevista (trae crédito de prueba) |
+| Motor local (por defecto) | Voz a texto dentro de tu computadora: Parakeet + Silero VAD | Lo descarga «Iniciar JM Copilot» (~490 MB, una vez) | Gratis, sin internet |
+| Deepgram (opcional) | Voz a texto en la nube | console.deepgram.com → API Keys | Trae 200 USD de crédito gratis |
 
 ## Instalar y abrir
 
-Necesitas Node.js 20 o posterior.
+Necesitas Node.js 20 o posterior. En Mac, lo más fácil es copiar `Iniciar JM Copilot.command` a tu carpeta `~/Projects` y abrirlo con doble clic: descarga, instala, baja el motor de voz y abre la app.
 
 ```bash
 cd multiplataforma

@@ -41,6 +41,7 @@ async function loadSources() {
 
 async function openSettings() {
   for (const k of ['anthropicKey', 'deepgramKey', 'profile']) $(k).value = cfg[k] || '';
+  $('engine').value = cfg.engine === 'deepgram' ? 'deepgram' : 'local';
   for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop', 'autoStart']) $(k).checked = !!cfg[k];
   await loadSources();
   $('settings').showModal();
@@ -52,6 +53,7 @@ async function saveSettings() {
     deepgramKey: $('deepgramKey').value.trim(),
     profile: $('profile').value,
     source: $('source').value,
+    engine: $('engine').value,
     copilot: $('copilot').checked,
     hideFromCapture: $('hideFromCapture').checked,
     alwaysOnTop: $('alwaysOnTop').checked,
@@ -78,7 +80,8 @@ async function getAudioStream() {
 }
 
 async function start() {
-  if (!cfg.deepgramKey) { setStatus('Falta la clave de Deepgram (⚙ Ajustes).', 'error'); return; }
+  const local = cfg.engine !== 'deepgram';
+  if (!local && !cfg.deepgramKey) { setStatus('Falta la clave de Deepgram (⚙ Ajustes), o elige el motor local.', 'error'); return; }
   wantListening = true;
   clearTimeout(retryTimer);
   $('startBtn').textContent = 'Detener';
@@ -90,20 +93,30 @@ async function start() {
     const node = new AudioWorkletNode(ctx, 'pcm-worklet');
     ctx.createMediaStreamSource(stream).connect(node);
 
-    const ws = new WebSocket(deepgramUrl(), ['token', cfg.deepgramKey]);
-    ws.binaryType = 'arraybuffer';
-    node.port.onmessage = e => { if (ws.readyState === WebSocket.OPEN) ws.send(e.data); };
-    ws.onopen = () => setStatus('Escuchando', 'live');
-    ws.onmessage = e => { try { onDeepgram(JSON.parse(e.data)); } catch { /* mensaje no JSON */ } };
-    ws.onerror = () => setStatus('Error de conexión con Deepgram (¿clave correcta?).', 'error');
-    ws.onclose = ev => {
-      if (!session || session.ws !== ws) return;
-      teardown();
-      scheduleRetry(`Se cortó la conexión (${ev.code}).`);
-    };
-    const keepAlive = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, 8000);
+    let ws = null;
+    let keepAlive = null;
+    if (local) {
+      setStatus('Cargando el motor de voz…');
+      const r = await window.jmc.sttStart();
+      if (!r.ok) throw new Error(r.error);
+      node.port.onmessage = e => window.jmc.sttAudio(e.data);
+      setStatus('Escuchando (motor local)', 'live');
+    } else {
+      ws = new WebSocket(deepgramUrl(), ['token', cfg.deepgramKey]);
+      ws.binaryType = 'arraybuffer';
+      node.port.onmessage = e => { if (ws.readyState === WebSocket.OPEN) ws.send(e.data); };
+      ws.onopen = () => setStatus('Escuchando (Deepgram)', 'live');
+      ws.onmessage = e => { try { onDeepgram(JSON.parse(e.data)); } catch { /* mensaje no JSON */ } };
+      ws.onerror = () => setStatus('Error de conexión con Deepgram (¿clave correcta?).', 'error');
+      ws.onclose = ev => {
+        if (!session || session.ws !== ws) return;
+        teardown();
+        scheduleRetry(`Se cortó la conexión (${ev.code}).`);
+      };
+      keepAlive = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'KeepAlive' })); }, 8000);
+    }
 
-    session = { stream, ctx, ws, keepAlive };
+    session = { stream, ctx, ws, keepAlive, local };
     state = new TranscriptState();
     $('startBtn').textContent = 'Detener';
   } catch (err) {
@@ -132,8 +145,11 @@ function teardown() {
   const s = session;
   session = null;
   clearInterval(s.keepAlive);
-  try { s.ws.send(JSON.stringify({ type: 'CloseStream' })); } catch { /* ya cerrada */ }
-  try { s.ws.close(); } catch { /* ya cerrada */ }
+  if (s.local) window.jmc.sttStop();
+  if (s.ws) {
+    try { s.ws.send(JSON.stringify({ type: 'CloseStream' })); } catch { /* ya cerrada */ }
+    try { s.ws.close(); } catch { /* ya cerrada */ }
+  }
   s.stream.getTracks().forEach(t => t.stop());
   s.ctx.close();
   $('interim').textContent = '';
@@ -198,6 +214,7 @@ async function askCopilot(question, context) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   cfg = await window.jmc.getConfig();
+  window.jmc.onStt(onDeepgram, err => { if (session && session.local) { teardown(); scheduleRetry('Motor de voz: ' + err + '.'); } });
   $('startBtn').onclick = () => (session || wantListening ? stop() : start());
   $('settingsBtn').onclick = openSettings;
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') saveSettings(); });
@@ -208,6 +225,6 @@ window.addEventListener('DOMContentLoaded', async () => {
     askCopilot(q, state.context.slice(-6));
     $('askInput').value = '';
   };
-  if (!cfg.anthropicKey || !cfg.deepgramKey) setStatus('Primero abre ⚙ Ajustes y pega tus claves.');
+  if (!cfg.anthropicKey) setStatus('Primero abre ⚙ Ajustes y pega tu clave de Anthropic.');
   else if (cfg.autoStart) start(); // escucha sola al abrir: WhatsApp, Meet, Teams, Zoom, películas… todo lo que suene
 });
