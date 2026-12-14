@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('jmc', {
   platform: process.platform,
+  log: line => ipcRenderer.send('log', String(line)),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: patch => ipcRenderer.invoke('config:set', patch),
   translate: text => ipcRenderer.invoke('ai:translate', text),

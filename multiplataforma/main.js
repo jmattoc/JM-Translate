@@ -102,6 +102,14 @@ app.whenReady().then(() => {
   ipcMain.on('stt:stop', killWorker);
   app.on('will-quit', killWorker);
 
+  // Registro de prueba: solo si existe multiplataforma/debug.on. Queda en logs/ (fuera de Git) y no sale de tu computadora.
+  const debugOn = () => fs.existsSync(path.join(__dirname, 'debug.on'));
+  ipcMain.on('log', (_e, line) => {
+    if (!debugOn()) return;
+    fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true });
+    fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
+  });
+
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
   ipcMain.handle('ai:copilot', (_e, question, context) => ai.copilot(cfg, question, context));
 

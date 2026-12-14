@@ -14,6 +14,7 @@ const MAX_LINES = 60;
 const MIN_QUESTION_WORDS = 4;
 
 function setStatus(text, kind = '') {
+  window.jmc.log('ESTADO ' + text);
   $('status').textContent = text;
   $('status').className = 'status ' + kind;
 }
@@ -161,7 +162,7 @@ function teardown() {
 function onDeepgram(msg) {
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') $('interim').textContent = ev.text;
-    else if (ev.type === 'final') { $('interim').textContent = ''; addLine(ev.text); }
+    else if (ev.type === 'final') { $('interim').textContent = ''; window.jmc.log('OIDO ' + ev.text); addLine(ev.text); }
     else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
   }
 }
@@ -181,7 +182,7 @@ function addLine(original) {
   $('lines').scrollTop = $('lines').scrollHeight;
 
   window.jmc.translate(original)
-    .then(es => { tr.textContent = es; })
+    .then(es => { tr.textContent = es; window.jmc.log('TRAD ' + es); })
     .catch(err => { tr.textContent = '(sin traducción: ' + err.message + ')'; });
 }
 
@@ -202,10 +203,12 @@ async function askCopilot(question, context) {
     if (id !== copilotRequest) return; // ya llegó otra pregunta
     $('copilotHint').textContent = (r.hint ? 'Preguntaron: ' + r.hint : 'Respuesta sugerida') + ` · ${(r.ms / 1000).toFixed(1)} s`;
     $('copilotEn').textContent = r.en;
+    window.jmc.log(`COPILOTO (${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
     $('copilotEs').textContent = r.es;
   } catch (err) {
     if (id !== copilotRequest) return;
     $('copilotHint').textContent = 'Copiloto no disponible';
+    window.jmc.log('COPILOTO ERROR ' + err.message);
     $('copilotEs').textContent = err.message;
   }
 }
