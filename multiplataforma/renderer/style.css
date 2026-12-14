@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 10px; height: 100vh; display: flex; flex-direction: column; gap: 8px;
+  background: #15171c; color: #e8e8e8; font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+header { display: flex; align-items: center; gap: 8px; }
+.status { flex: 1; color: #a0a4ab; font-size: 13px; }
+.status.live { color: #6fd08c; }
+.status.error { color: #ff8a80; }
+button {
+  background: #2a2e37; color: #e8e8e8; border: 1px solid #3a3f4b; border-radius: 6px;
+  padding: 6px 12px; font: inherit; cursor: pointer;
+}
+button.primary { background: #2f6fde; border-color: #2f6fde; color: #fff; }
+button:hover { filter: brightness(1.15); }
+
+.copilot { background: #2b2f1f; border-radius: 8px; padding: 10px 12px; }
+.copilot .hint { font-size: 12px; color: #b8c48a; }
+.copilot .en { font-size: 20px; font-weight: 600; margin-top: 4px; color: #fff; }
+.copilot .es { font-size: 14px; color: #c8c8c8; margin-top: 4px; }
+.hidden { display: none; }
+
+.lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.line .orig { color: #8a8f99; font-size: 12px; }
+.line .tr { font-size: 16px; }
+.interim { min-height: 1.4em; color: #8a8f99; font-style: italic; }
+
+.ask { display: flex; gap: 6px; }
+.ask input { flex: 1; }
+input, select, textarea {
+  width: 100%; background: #1d2027; color: #e8e8e8; border: 1px solid #3a3f4b; border-radius: 6px;
+  padding: 6px 8px; font: inherit;
+}
+dialog { background: #1d2027; color: #e8e8e8; border: 1px solid #3a3f4b; border-radius: 10px; width: min(520px, 92vw); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+dialog h2 { margin: 0 0 8px; font-size: 16px; }
+dialog label { display: block; margin: 8px 0; font-size: 13px; color: #c8c8c8; }
+dialog label.check { display: flex; gap: 8px; align-items: center; }
+dialog label.check input { width: auto; }
+.note { font-size: 12px; color: #a0a4ab; margin: 2px 0 6px; }
+menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 12px 0 0; }

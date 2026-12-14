@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' wss://api.deepgram.com; style-src 'self'; script-src 'self'">
+  <title>JM Copilot</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <button id="startBtn" class="primary">Escuchar</button>
+    <span id="status" class="status">Detenido</span>
+    <button id="settingsBtn" title="Ajustes">⚙</button>
+  </header>
+
+  <section id="copilotBox" class="copilot hidden">
+    <div id="copilotHint" class="hint"></div>
+    <div id="copilotEn" class="en"></div>
+    <div id="copilotEs" class="es"></div>
+  </section>
+
+  <section id="lines" class="lines"></section>
+  <div id="interim" class="interim"></div>
+
+  <form id="askForm" class="ask">
+    <input id="askInput" placeholder="Escribe una pregunta en inglés para probar el copiloto…" autocomplete="off">
+    <button type="submit">Preguntar</button>
+  </form>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>Ajustes</h2>
+      <label>Clave de Anthropic (copiloto y traducción)
+        <input id="anthropicKey" type="password" placeholder="sk-ant-…" autocomplete="off">
+      </label>
+      <label>Clave de Deepgram (voz a texto)
+        <input id="deepgramKey" type="password" autocomplete="off">
+      </label>
+      <label>Audio de la reunión
+        <select id="source"></select>
+      </label>
+      <p class="note" id="sourceNote"></p>
+      <label>Tu perfil (CV, logros, historias)
+        <textarea id="profile" rows="8" placeholder="Pega aquí tu base de entrevista (mi-base-entrevista.txt)"></textarea>
+      </label>
+      <label class="check"><input id="copilot" type="checkbox"> Copiloto IA (propone respuestas)</label>
+      <label class="check"><input id="hideFromCapture" type="checkbox"> Ocultar al compartir pantalla</label>
+      <label class="check"><input id="alwaysOnTop" type="checkbox"> Siempre encima</label>
+      <p class="note">Atajo para mostrar u ocultar la ventana: Ctrl+Alt+J (en Mac, Cmd+Option+J).</p>
+      <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
+    </form>
+  </dialog>
+
+  <script src="transcript.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

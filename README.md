@@ -8,6 +8,10 @@ Traducción de voz bidireccional en vivo **Español ↔ Inglés** para entrevist
 - **Oculta sus ventanas al compartir pantalla** (casilla «Ocultar al compartir pantalla»).
 - Traducción 100 % local, sin costo, sin guardar datos (el copiloto es lo único que usa la nube).
 
+## Versión multiplataforma (Windows y Mac)
+
+[multiplataforma/](multiplataforma/README.md): **JM Copilot**, ventana flotante con subtítulos en español y copiloto IA. No envía voz; funciona en Mac y Windows.
+
 ## Documentación
 
 | Documento | Contenido |

@@ -1,0 +1,30 @@
+{
+  "name": "jm-copilot",
+  "productName": "JM Copilot",
+  "version": "0.1.0",
+  "description": "Subtítulos en español y copiloto de respuestas para entrevistas en inglés. Windows y Mac.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/logic.test.js",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "pe.jmattoc.jmcopilot",
+    "files": ["main.js", "preload.js", "ai.js", "renderer/**"],
+    "mac": {
+      "target": "dmg",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "JM Copilot escucha el audio de la reunión para mostrar subtítulos.",
+        "NSAudioCaptureUsageDescription": "JM Copilot captura el audio del sistema (la reunión) para mostrar subtítulos.",
+        "NSScreenCaptureUsageDescription": "macOS pide este permiso para poder capturar el audio del sistema."
+      }
+    },
+    "win": { "target": "nsis" }
+  }
+}
