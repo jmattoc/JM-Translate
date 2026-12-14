@@ -70,5 +70,6 @@ test('copiloto y traducción contra una API simulada', async () => {
 
 test('respuesta sin JSON se muestra igual', () => {
   const { parseCopilotReply } = require('../ai.js');
-  assert.deepStrictEqual(parseCopilotReply('Just text'), { en: 'Just text', es: '', hint: '' });
+  assert.deepStrictEqual(parseCopilotReply('Just text'), { en: 'Just text', es: '', pron: '', hint: '', skip: false });
+  assert.strictEqual(parseCopilotReply('{"skip": true}').skip, true);
 });

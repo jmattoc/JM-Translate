@@ -167,7 +167,27 @@ function teardown() {
 
 // ───────────── subtítulos y copiloto ─────────────
 
+// ───────────── pronunciación: lee la respuesta en voz alta ─────────────
+// Mientras suena, se ignora el audio capturado para no tomar esta voz como si fuera el entrevistador.
+let speaking = false;
+function speak(rate) {
+  const text = $('copilotEn').textContent.trim();
+  if (!text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US';
+  u.rate = rate;
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find(v => v.lang === 'en-US' && /Samantha|Alex|Daniel|Google US/i.test(v.name))
+    || voices.find(v => v.lang && v.lang.startsWith('en'));
+  if (voice) u.voice = voice;
+  speaking = true;
+  u.onend = u.onerror = () => { setTimeout(() => { speaking = false; }, 400); };
+  speechSynthesis.speak(u);
+}
+
 function onDeepgram(msg) {
+  if (speaking) return;
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') $('interim').textContent = ev.text;
     else if (ev.type === 'final') { $('interim').textContent = ''; window.jmc.log('OIDO ' + ev.text); addLine(ev.text); }
@@ -206,13 +226,21 @@ async function askCopilot(question, context) {
   $('copilotHint').textContent = 'Copiloto pensando…';
   $('copilotEn').textContent = '';
   $('copilotEs').textContent = '';
+  $('copilotPron').textContent = '';
   try {
     const r = await window.jmc.copilot(question, context);
     if (id !== copilotRequest) return; // ya llegó otra pregunta
+    if (r.skip) { // no era una pregunta para ti (anuncio, video, otro idioma)
+      window.jmc.log(`COPILOTO omitido [${question}]`);
+      $('copilotBox').classList.add('hidden');
+      return;
+    }
     $('copilotHint').textContent = (r.hint ? 'Preguntaron: ' + r.hint : 'Respuesta sugerida') + ` · ${(r.ms / 1000).toFixed(1)} s`;
     $('copilotEn').textContent = r.en;
     window.jmc.log(`COPILOTO (${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
     $('copilotEs').textContent = r.es;
+    $('copilotPron').textContent = r.pron ? '🗣 ' + r.pron : '';
+    window.jmc.log(`PRONUNCIACION ${r.pron}`);
   } catch (err) {
     if (id !== copilotRequest) return;
     $('copilotHint').textContent = 'Copiloto no disponible';
@@ -228,6 +256,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.jmc.onStt(onDeepgram, err => { if (session && session.local) { teardown(); scheduleRetry('Motor de voz: ' + err + '.'); } });
   $('startBtn').onclick = () => (session || wantListening ? stop() : start());
   $('settingsBtn').onclick = openSettings;
+  $('speakBtn').onclick = () => speak(0.9);
+  $('slowBtn').onclick = () => speak(0.65);
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') saveSettings(); });
   $('askForm').onsubmit = e => {
     e.preventDefault();

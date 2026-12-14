@@ -11,7 +11,8 @@ Rules:
 - If the profile does not cover it, give an honest short answer (for example, say you have not used that tool but explain the closest experience you have).
 - Simple English (B1 level): short sentences, common words, no idioms. 2 to 4 sentences, at most 60 words.
 - If the interviewer is not asking anything (small talk, "can you hear me?", sharing screen), give a very short natural reply.
-- Reply ONLY with JSON: {"en": "<answer in English>", "es": "<the same answer in Spanish>", "hint": "<3-6 words in Spanish: what they asked>"}
+- If the interviewer's words are not in English, or are clearly not addressed to the candidate (an ad, a video, background noise), reply with {"skip": true}.
+- Reply ONLY with JSON: {"en": "<answer in English>", "es": "<the same answer in Spanish>", "pron": "<the English answer written so a Spanish speaker can read it aloud, using Spanish spelling, word by word, stressed syllable in CAPITALS, e.g. 'ai jav mor dan TÉR-tin yirs ov ex-PI-rien-s'>", "hint": "<3-6 words in Spanish: what they asked>"}
 
 PROFILE:
 `;
@@ -25,7 +26,7 @@ function buildCopilotRequest(question, context, profile, model) {
   const user = (recent ? `Earlier in the interview they said:\n${recent}\n\n` : '') + `Interviewer now: ${question}`;
   return {
     model,
-    max_tokens: 400,
+    max_tokens: 600,
     system: COPILOT_SYSTEM + (profile && profile.trim() ? profile.trim() : '(no profile yet: answer briefly and generically)'),
     messages: [{ role: 'user', content: user }],
   };
@@ -42,10 +43,10 @@ function parseCopilotReply(text) {
   if (start >= 0 && end > start) {
     try {
       const o = JSON.parse(text.slice(start, end + 1));
-      return { en: String(o.en ?? '').trim(), es: String(o.es ?? '').trim(), hint: String(o.hint ?? '').trim() };
+      return { en: String(o.en ?? '').trim(), es: String(o.es ?? '').trim(), pron: String(o.pron ?? '').trim(), hint: String(o.hint ?? '').trim(), skip: o.skip === true };
     } catch { /* sigue abajo */ }
   }
-  return { en: text.trim(), es: '', hint: '' };
+  return { en: text.trim(), es: '', pron: '', hint: '', skip: false };
 }
 
 async function callClaude(apiKey, body, timeoutMs = 15000) {

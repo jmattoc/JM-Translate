@@ -39,3 +39,6 @@ dialog label.check { display: flex; gap: 8px; align-items: center; }
 dialog label.check input { width: auto; }
 .note { font-size: 12px; color: #a0a4ab; margin: 2px 0 6px; }
 menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 12px 0 0; }
+.copilot .pron { font-size: 15px; color: #f0d28a; margin-top: 6px; font-family: ui-monospace, Menlo, monospace; }
+.copilot-actions { display: flex; gap: 6px; margin-top: 8px; }
+.copilot-actions button { padding: 3px 10px; font-size: 12px; }
