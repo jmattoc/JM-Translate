@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('jmc', {
   onCopilotPartial: cb => ipcRenderer.on('ai:copilot-partial', (_e, id, partial) => cb(id, partial)),
   prepare: () => ipcRenderer.invoke('ai:prepare'),
   onAnswerHotkey: cb => ipcRenderer.on('hotkey:answer', () => cb()),
+  onSayHotkey: cb => ipcRenderer.on('hotkey:say', () => cb()),
+  say: (id, spanish, context) => ipcRenderer.invoke('ai:say', id, spanish, context),
   decode: buf => ipcRenderer.invoke('stt:decode', buf),
   feedback: (question, model, said) => ipcRenderer.invoke('ai:feedback', question, model, said),
   compareWords: (expected, heard) => ipcRenderer.invoke('words:compare', expected, heard),

@@ -49,6 +49,16 @@ SCORE: <0-100, how close and clear it was>
 ES: <2-3 short sentences in Spanish: what was good, which words to repeat and how to say them (Spanish-style spelling)>
 BETTER: <the candidate's own answer, corrected into simple natural English, keeping their ideas>`;
 
+const SAY_RULES = `A Spanish-speaking candidate in a live job interview in English tells you, IN SPANISH, what they want to say now.
+Turn it into what they should say in English: first person, simple B1 English, short sentences, natural and polite, same meaning (do not add facts; you may use the PROFILE only to fix names of companies or tools).
+If the Spanish is a question for the interviewer, write it as a polite question.
+Reply with exactly these lines and nothing else:
+KEYS: <3 to 5 very short English key phrases separated by " → ">
+EN: <what to say in English>
+PRON: <the English written for a Spanish speaker to read aloud, Spanish spelling, stressed syllable in CAPITALS>
+ES: <what they said, cleaned up, in Spanish>
+HINT: <3-6 words in Spanish: what it is about>`;
+
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
   const text = rules
@@ -167,6 +177,24 @@ async function prepare(cfg) {
   return parseJsonArray(text).filter(x => x && x.q && x.en);
 }
 
+/** «Dilo en español»: lo que quieres decir, en inglés sencillo para leerlo (en streaming). */
+async function sayInEnglish(cfg, spanish, context, onPartial) {
+  const t0 = Date.now();
+  let firstMs = 0;
+  const recent = (context || []).slice(-4).map(c => `- ${c}`).join('\n');
+  const body = {
+    model: cfg.model,
+    max_tokens: 600,
+    system: systemBlocks(SAY_RULES, cfg.profile, ''),
+    messages: [{ role: 'user', content: (recent ? `The interviewer just said:\n${recent}\n\n` : '') + `I want to say (Spanish): ${spanish}` }],
+  };
+  const text = await streamClaude(cfg.anthropicKey, body, partial => {
+    if (!firstMs) firstMs = Date.now() - t0;
+    if (onPartial) onPartial(parseCopilotReply(partial));
+  });
+  return { ...parseCopilotReply(text), ms: Date.now() - t0, firstMs };
+}
+
 /** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */
 async function summarize(cfg, session) {
   const heard = (session.heard || []).slice(-200).map(h => `- ${h}`).join('\n') || '(nothing)';
@@ -213,4 +241,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish };

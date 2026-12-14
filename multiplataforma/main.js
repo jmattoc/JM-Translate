@@ -159,6 +159,8 @@ app.whenReady().then(() => {
   });
   app.on('will-quit', () => { if (trainer) try { trainer.kill(); } catch { /* ya cerrado */ } });
 
+  ipcMain.handle('ai:say', (e, id, spanish, context) =>
+    ai.sayInEnglish(cfg, spanish, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }));
   ipcMain.handle('ai:feedback', (_e, question, model, said) => ai.feedback(cfg, question, model, said));
   ipcMain.handle('words:compare', (_e, expected, heard) => ai.compareWords(expected, heard));
 
@@ -198,6 +200,8 @@ app.whenReady().then(() => {
 
   // Mostrar/ocultar la ventana desde cualquier app.
   // Pedir la respuesta ya, sin esperar la pausa del entrevistador.
+  // «Dilo en español»: pulsa para empezar a hablar, vuelve a pulsar para terminar.
+  globalShortcut.register('CommandOrControl+Alt+L', () => { if (win) win.webContents.send('hotkey:say'); });
   globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;

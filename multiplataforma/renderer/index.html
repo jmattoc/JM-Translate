@@ -17,6 +17,12 @@
     <button id="settingsBtn" title="Ajustes">⚙</button>
   </header>
 
+  <div class="quick">
+    <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
+    <button id="emergencyBtn" title="Frases listas para ganar tiempo">🆘 Frases</button>
+  </div>
+  <div id="emergency" class="emergency hidden"></div>
+
   <section id="copilotBox" class="copilot hidden">
     <div id="copilotHint" class="hint"></div>
     <div id="copilotKeys" class="keys"></div>
@@ -66,7 +72,7 @@
       <label class="check"><input id="phone" type="checkbox"> Teleprompter en el celular (misma wifi)</label>
       <p class="note" id="phoneInfo"></p>
       <label class="check"><input id="autoStart" type="checkbox"> Escuchar al abrir (y reconectar sola si se corta)</label>
-      <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K).</p>
+      <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K) · dilo en español Ctrl+Alt+L (Mac: Cmd+Option+L).</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
     </form>
   </dialog>

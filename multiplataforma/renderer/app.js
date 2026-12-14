@@ -7,6 +7,7 @@ let cfg = {};
 let session = null;   // { stream, ctx, ws, keepAlive }
 let state = new TranscriptState();
 let copilotRequest = 0;
+let finishedRequest = 0;   // la respuesta que ya llegó completa: se ignoran trozos que lleguen tarde
 let wantListening = false; // true mientras el usuario quiere escuchar: se reconecta sola si se corta
 let retryTimer = null;
 let permissionHelpShown = false;
@@ -239,6 +240,7 @@ async function askCopilot(question, context) {
   try {
     const r = await window.jmc.copilot(id, question, context);
     if (id !== copilotRequest) return; // ya llegó otra pregunta
+    finishedRequest = id;
     if (r.skip) { // no era una pregunta para ti (anuncio, video, otro idioma)
       window.jmc.log(`COPILOTO omitido [${question}]`);
       $('copilotBox').classList.add('hidden');
@@ -278,7 +280,7 @@ function answerNow() {
 
 // El inglés aparece mientras la IA lo escribe.
 function onCopilotPartial(id, partial) {
-  if (id !== copilotRequest || partial.skip) return;
+  if (id !== copilotRequest || id === finishedRequest || partial.skip) return;
   if (partial.en) $('copilotHint').textContent = 'Respuesta sugerida (escribiendo…)';
   showAnswer(partial);
   pushPhone(partial, true);

@@ -61,3 +61,8 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 header { flex-wrap: wrap; }
 header .status { order: 10; flex-basis: 100%; font-size: 12px; }
 header #startBtn { margin-right: auto; }
+.quick { display: flex; gap: 6px; }
+.quick button { flex: 1; }
+#sayBtn.rec { background: #b3261e; border-color: #b3261e; color: #fff; }
+.emergency { display: flex; flex-wrap: wrap; gap: 6px; }
+.emergency button { font-size: 12px; padding: 4px 8px; }
