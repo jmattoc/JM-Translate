@@ -9,6 +9,7 @@ let state = new TranscriptState();
 let copilotRequest = 0;
 let wantListening = false; // true mientras el usuario quiere escuchar: se reconecta sola si se corta
 let retryTimer = null;
+let permissionHelpShown = false;
 
 const MAX_LINES = 60;
 const MIN_QUESTION_WORDS = 4;
@@ -121,6 +122,13 @@ async function start() {
     state = new TranscriptState();
     $('startBtn').textContent = 'Detener';
   } catch (err) {
+    const d = await window.jmc.diagnoseCapture().catch(() => ({}));
+    window.jmc.log('DIAGNOSTICO ' + JSON.stringify(d) + ' error=' + err.message);
+    if (d.platform === 'darwin' && (d.screen !== 'granted' || d.lastCaptureProblem === 'sin-permiso') && (cfg.source || 'system') === 'system') {
+      if (!permissionHelpShown) { permissionHelpShown = true; window.jmc.openCaptureSettings(); }
+      scheduleRetry('Falta el permiso de macOS: en Configuración → Privacidad y seguridad → «Grabación de pantalla y audio del sistema», activa «Electron» y vuelve a abrir la app.');
+      return;
+    }
     scheduleRetry('No se pudo capturar el audio: ' + err.message);
   }
 }

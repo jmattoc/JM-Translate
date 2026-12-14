@@ -1,5 +1,5 @@
 // JM Copilot: ventana flotante con subtítulos en español y copiloto de respuestas. Windows y Mac.
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut, utilityProcess } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut, utilityProcess, systemPreferences, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const ai = require('./ai');
@@ -23,6 +23,7 @@ const DEFAULTS = {
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
 let cfg = { ...DEFAULTS };
 let win;
+let lastCaptureProblem = '';
 
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
@@ -64,8 +65,23 @@ app.whenReady().then(() => {
   // Audio del sistema: getDisplayMedia en la página + 'loopback' aquí (Windows; Mac 14.2+ con permiso de audio).
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
     desktopCapturer.getSources({ types: ['screen'] })
-      .then(sources => callback({ video: sources[0], audio: 'loopback' }))
-      .catch(() => callback(null));
+      .then(sources => {
+        if (!sources.length) { lastCaptureProblem = 'sin-permiso'; return callback(null); }
+        lastCaptureProblem = '';
+        callback({ video: sources[0], audio: 'loopback' });
+      })
+      .catch(err => { lastCaptureProblem = String(err && err.message); callback(null); });
+  });
+
+  // Mac: estado del permiso «Grabación de pantalla y audio del sistema» y atajo a esa pantalla de Configuración.
+  ipcMain.handle('capture:diagnose', () => ({
+    platform: process.platform,
+    screen: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'n/a',
+    microphone: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'n/a',
+    lastCaptureProblem,
+  }));
+  ipcMain.handle('capture:open-settings', () => {
+    if (process.platform === 'darwin') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   });
 
   ipcMain.handle('config:get', () => cfg);
