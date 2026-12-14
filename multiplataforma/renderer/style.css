@@ -47,3 +47,17 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 .copilot .keys { font-size: 15px; color: #9fd3ff; margin-top: 4px; }
 .copilot.view-keys .keys { font-size: 24px; font-weight: 700; color: #fff; line-height: 1.5; }
 .copilot.view-keys .en { font-size: 14px; font-weight: 400; color: #c8c8c8; }
+.train { margin-top: 8px; font-size: 14px; }
+.train .score { font-weight: 700; color: #b8e0a0; margin-bottom: 4px; }
+.train .heard { color: #999; font-size: 12px; margin-top: 4px; }
+.train .es { margin-top: 6px; }
+.train .better { margin-top: 6px; color: #b8e0a0; }
+.train .model { margin-top: 6px; color: #c8c8c8; font-size: 13px; }
+.w-ok { color: #e8e8e8; }
+.w-miss { color: #ff8a80; text-decoration: underline; font-weight: 700; }
+.mock-q { font-size: 20px; font-weight: 600; margin: 6px 0 2px; }
+.summary { white-space: pre-wrap; font: 13px/1.45 inherit; max-height: 40vh; overflow-y: auto; margin: 8px 0 0; }
+.link { cursor: pointer; text-decoration: underline; }
+header { flex-wrap: wrap; }
+header .status { order: 10; flex-basis: 100%; font-size: 12px; }
+header #startBtn { margin-right: auto; }

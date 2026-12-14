@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const ai = require('./ai');
 const { modelsReady } = require('./local-stt');
+const { PhoneServer } = require('./phone');
 
 const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
 
@@ -18,6 +19,7 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: true,
+  phone: false,              // teleprompter en el celular (misma wifi)
   answerView: 'full',        // 'full' = respuesta completa grande; 'keys' = ideas clave grandes
   job: '',                   // descripción del puesto de la entrevista actual
   prep: [],                  // preguntas y respuestas preparadas para esa oferta
@@ -128,6 +130,59 @@ app.whenReady().then(() => {
     fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true });
     fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
   });
+
+  // ── entrenador: transcribe tu grabación con un motor aparte (no interrumpe la escucha) ──
+  let trainer = null;
+  let trainerReady = null;
+  let decodeSeq = 0;
+  const pendingDecodes = new Map();
+  const getTrainer = () => {
+    if (trainerReady) return trainerReady;
+    trainerReady = new Promise((resolve, reject) => {
+      if (!modelsReady(MODELS_DIR)) return reject(new Error('Faltan los modelos de voz.'));
+      trainer = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-entrenador' });
+      trainer.on('message', m => {
+        if (m.type === 'ready') resolve(trainer);
+        else if (m.type === 'error') reject(new Error(m.error));
+        else if (m.type === 'decoded') { const p = pendingDecodes.get(m.id); if (p) { pendingDecodes.delete(m.id); p(m.text || ''); } }
+      });
+      trainer.on('exit', () => { trainer = null; trainerReady = null; });
+      trainer.postMessage({ type: 'init', modelsDir: MODELS_DIR });
+    });
+    trainerReady.catch(() => { trainerReady = null; });
+    return trainerReady;
+  };
+  ipcMain.handle('stt:decode', async (_e, buf) => {
+    const w = await getTrainer();
+    const id = ++decodeSeq;
+    return new Promise(resolve => { pendingDecodes.set(id, resolve); w.postMessage({ type: 'decode', id, buf }); });
+  });
+  app.on('will-quit', () => { if (trainer) try { trainer.kill(); } catch { /* ya cerrado */ } });
+
+  ipcMain.handle('ai:feedback', (_e, question, model, said) => ai.feedback(cfg, question, model, said));
+  ipcMain.handle('words:compare', (_e, expected, heard) => ai.compareWords(expected, heard));
+
+  // ── resumen de la entrevista: se guarda en «Documentos/JM Copilot/» ──
+  ipcMain.handle('ai:summary', async (_e, sessionData) => {
+    const md = await ai.summarize(cfg, sessionData);
+    const dir = path.join(app.getPath('documents'), 'JM Copilot');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `Entrevista ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h')}.md`);
+    fs.writeFileSync(file, md + '\n');
+    return { md, file };
+  });
+  ipcMain.handle('file:show', (_e, file) => shell.showItemInFolder(file));
+
+  // ── teleprompter en el celular ──
+  const phone = new PhoneServer();
+  const applyPhone = async () => {
+    if (!cfg.phone) { phone.stop(); return []; }
+    try { return await phone.start(); } catch (err) { return { error: err.message }; }
+  };
+  ipcMain.handle('phone:apply', applyPhone);
+  ipcMain.on('phone:push', (_e, answer) => { if (cfg.phone) phone.push(answer); });
+  app.on('will-quit', () => phone.stop());
+  if (cfg.phone) applyPhone();
 
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
   ipcMain.handle('ai:copilot', (e, id, question, context) =>

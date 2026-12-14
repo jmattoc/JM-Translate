@@ -32,7 +32,7 @@ mkdir -p "$M"
 [ -f "$M/silero_vad.onnx" ] || curl -L --fail -o "$M/silero_vad.onnx" "$BASE/silero_vad.onnx"
 if [ ! -f "$M/$P/encoder.int8.onnx" ]; then
   echo "Descargando el motor de voz (~490 MB, solo esta vez)…"
-  curl -L --fail -o "$M/$P.tar.bz2" "$BASE/$P.tar.bz2" && tar xjf "$M/$P.tar.bz2" -C "$M" && rm -f "$M/$P.tar.bz2"
+  curl -L --fail -C - --retry 20 --retry-delay 3 --speed-limit 20000 --speed-time 20 -o "$M/$P.tar.bz2" "$BASE/$P.tar.bz2" && tar xjf "$M/$P.tar.bz2" -C "$M" && rm -f "$M/$P.tar.bz2"
 fi
 
 echo "Abriendo JM Copilot…"

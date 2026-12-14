@@ -31,6 +31,24 @@ Using the TARGET JOB and the candidate PROFILE, write the 30 questions this inte
 For each, write the candidate's answer following these rules: first person, ONLY facts from the profile, simple B1 English, 2-4 short sentences, at most 60 words.
 Reply ONLY with a JSON array, no other text: [{"q": "<question in English>", "qes": "<question in Spanish>", "keys": "<3-5 short English key phrases separated by ' → '>", "en": "<answer>", "pron": "<answer in Spanish-style spelling for pronunciation, stressed syllable in CAPITALS>", "es": "<answer in Spanish>"}]`;
 
+const SUMMARY_RULES = `You coach a Spanish-speaking candidate (basic spoken English) after a job interview held in English.
+You get what the interviewer said and the answers the assistant suggested. Write the report IN SPANISH, in Markdown, short and practical:
+## Qué te preguntaron
+(each question in one line: English, then Spanish)
+## Qué salió bien
+## Qué mejorar
+(concrete: topics where the profile was weak, follow-up questions they may ask next time)
+## Para practicar antes de la próxima
+(5 questions with a short better answer in simple English)
+Use only facts from the PROFILE for the candidate's experience.`;
+
+const FEEDBACK_RULES = `You are a friendly English pronunciation and speaking coach for a Spanish speaker with basic English.
+You get the QUESTION, the MODEL answer and what the speech recognizer heard when the candidate SAID it.
+Reply with exactly these lines:
+SCORE: <0-100, how close and clear it was>
+ES: <2-3 short sentences in Spanish: what was good, which words to repeat and how to say them (Spanish-style spelling)>
+BETTER: <the candidate's own answer, corrected into simple natural English, keeping their ideas>`;
+
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
   const text = rules
@@ -149,4 +167,50 @@ async function prepare(cfg) {
   return parseJsonArray(text).filter(x => x && x.q && x.en);
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare };
+/** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */
+async function summarize(cfg, session) {
+  const heard = (session.heard || []).slice(-200).map(h => `- ${h}`).join('\n') || '(nothing)';
+  const answers = (session.answers || []).map(a => `Q: ${a.q}\nSuggested: ${a.en}`).join('\n\n') || '(none)';
+  const body = {
+    model: cfg.model,
+    max_tokens: 4000,
+    system: systemBlocks(SUMMARY_RULES, cfg.profile, cfg.job),
+    messages: [{ role: 'user', content: `INTERVIEWER SAID:\n${heard}\n\nSUGGESTED ANSWERS:\n${answers}` }],
+  };
+  return (await streamClaude(cfg.anthropicKey, body, () => {}, 120000)).trim();
+}
+
+/** Corrige una respuesta dicha en voz alta (práctica y simulacro). */
+async function feedback(cfg, question, model, said) {
+  const body = {
+    model: cfg.model,
+    max_tokens: 600,
+    system: FEEDBACK_RULES,
+    messages: [{ role: 'user', content: `QUESTION: ${question || '(practice)'}\nMODEL: ${model || '(none: judge the answer itself)'}\nSAID: ${said || '(nothing was heard)'}` }],
+  };
+  const t = (await callClaude(cfg.anthropicKey, body, 20000)).trim();
+  const get = name => { const m = t.match(new RegExp(`(?:^|\\n)\\s*${name}:\\s*([\\s\\S]*?)(?=\\n\\s*(?:SCORE|ES|BETTER):|$)`)); return m ? m[1].trim() : ''; };
+  return { score: parseInt(get('SCORE'), 10) || 0, es: get('ES'), better: get('BETTER') };
+}
+
+/** Compara lo que se quería decir con lo que reconoció el motor: marca cada palabra como dicha o no. */
+function compareWords(expected, heard) {
+  const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+  const exp = String(expected || '').split(/\s+/).filter(Boolean);
+  const got = String(heard || '').split(/\s+/).map(norm).filter(Boolean);
+  const e = exp.map(norm);
+  // LCS para alinear sin castigar palabras de más
+  const dp = Array.from({ length: e.length + 1 }, () => new Array(got.length + 1).fill(0));
+  for (let i = e.length - 1; i >= 0; i--) for (let j = got.length - 1; j >= 0; j--) {
+    dp[i][j] = e[i] && e[i] === got[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  }
+  const ok = new Array(e.length).fill(false);
+  for (let i = 0, j = 0; i < e.length && j < got.length;) {
+    if (e[i] && e[i] === got[j]) { ok[i] = true; i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+  }
+  const words = exp.map((w, i) => ({ w, ok: ok[i] || !e[i] }));
+  const counted = e.filter(Boolean).length || 1;
+  return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
+}
+
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords };

@@ -11,6 +11,16 @@ process.parentPort.on('message', e => {
     } catch (err) {
       process.parentPort.postMessage({ type: 'error', error: err.message });
     }
+  } else if (m.type === 'decode' && stt) {
+    // Transcribe una grabación completa (entrenador de pronunciación / simulacro).
+    try {
+      const i16 = new Int16Array(m.buf);
+      const f = new Float32Array(i16.length);
+      for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
+      process.parentPort.postMessage({ type: 'decoded', id: m.id, text: stt.decode(f) });
+    } catch (err) {
+      process.parentPort.postMessage({ type: 'decoded', id: m.id, text: '', error: err.message });
+    }
   } else if (m.type === 'audio' && stt) {
     try { stt.feed(new Int16Array(m.buf)); } catch (err) { process.parentPort.postMessage({ type: 'error', error: err.message }); }
   }

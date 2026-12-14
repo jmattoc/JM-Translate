@@ -4,6 +4,11 @@ Ventana flotante para entrevistas en inglés:
 
 - **Subtítulos en español** de lo que dice el entrevistador, casi en tiempo real (se ve el inglés mientras habla y la traducción al terminar cada frase).
 - **Copiloto IA:** cuando el entrevistador termina de hablar, propone una respuesta corta en inglés sencillo, basada solo en tu perfil, con su traducción debajo. Tú la lees con tu voz.
+- **Respuestas adaptadas a la oferta:** pega el aviso en Ajustes; **📋 Práctica** prepara las 30 preguntas más probables con respuesta, ideas clave y pronunciación.
+- **⚡ Responder** (Cmd/Ctrl+Option+K): pide la respuesta ya, sin esperar la pausa. **🔑 Ideas clave**: guía corta para decirlo con tus palabras.
+- **🎤 Practicar:** lees la respuesta en voz alta y te marca en rojo las palabras que no se entendieron. **🎭 Simulacro:** la app te hace las preguntas en voz alta, te escucha y te corrige.
+- **🕘 Historial** de la sesión y **📝 Resumen de la entrevista** (se guarda en Documentos/JM Copilot).
+- **Teleprompter en el celular:** actívalo en Ajustes y abre en el celular el enlace que aparece (misma wifi).
 - **Ocultar al compartir pantalla** y **siempre encima**. Atajo para mostrar u ocultar: Ctrl+Alt+J (Mac: Cmd+Option+J).
 
 No envía voz sintética: para eso sigue JM-Translate en Windows.
@@ -27,6 +32,8 @@ npm start
 ```
 
 En la app, abre **⚙ Ajustes**, pega tus dos claves y tu perfil (sirve tal cual `mi-base-entrevista.txt` de ingles-conversado) y guarda. Para probar sin audio, escribe una pregunta abajo y pulsa **Preguntar**.
+
+En Windows: copia `Iniciar JM Copilot.cmd` a cualquier carpeta y ábrelo con doble clic (necesita Node.js y Git).
 
 Para un instalador: `npm run dist:mac` (en una Mac) o `npm run dist:win` (en Windows).
 

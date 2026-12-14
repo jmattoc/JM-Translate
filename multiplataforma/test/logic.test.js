@@ -106,3 +106,60 @@ test('lectura de la respuesta: completa, a medias, SKIP y sin formato', () => {
   assert.strictEqual(parseCopilotReply('SKIP').skip, true);
   assert.strictEqual(parseCopilotReply('Just text').en, 'Just text');
 });
+
+test('comparación de palabras para el entrenador', () => {
+  const { compareWords } = require('../ai.js');
+  const r = compareWords('I have more than 13 years of experience.', 'i have more then 13 years of experience');
+  assert.strictEqual(r.score, 88);
+  assert.deepStrictEqual(r.words.filter(w => !w.ok).map(w => w.w), ['than']);
+  assert.strictEqual(compareWords('Hello team', '').score, 0);
+});
+
+test('teleprompter: exige el código y envía la respuesta al celular', async () => {
+  const { PhoneServer } = require('../phone.js');
+  const ps = new PhoneServer(0);
+  ps.port = 0;
+  await new Promise(r => { ps.start().then(r); });
+  const port = ps.server.address().port;
+  const bad = await fetch(`http://127.0.0.1:${port}/?t=nope`);
+  assert.strictEqual(bad.status, 403);
+  const page = await fetch(`http://127.0.0.1:${port}/?t=${ps.token}`);
+  assert.match(await page.text(), /EventSource/);
+  const ctrl = new AbortController();
+  const res = await fetch(`http://127.0.0.1:${port}/events?t=${ps.token}`, { signal: ctrl.signal });
+  const reader = res.body.getReader();
+  await new Promise(r => setTimeout(r, 50));
+  ps.push({ en: 'I lead a team of ten people.' });
+  let got = '';
+  while (!got.includes('ten people')) got += new TextDecoder().decode((await reader.read()).value);
+  assert.match(got, /data: \{"en":"I lead a team of ten people\."\}/);
+  ctrl.abort();
+  ps.stop();
+});
+
+test('resumen y corrección contra una API simulada', async () => {
+  const server = http.createServer((req, resp) => {
+    let body = '';
+    req.on('data', c => (body += c));
+    req.on('end', () => {
+      const r = JSON.parse(body);
+      const sys = Array.isArray(r.system) ? r.system.map(b => b.text).join('') : r.system;
+      const text = sys.includes('pronunciation and speaking coach')
+        ? 'SCORE: 72\nES: Bien. Repite "experience": ex-PI-rien-s.\nBETTER: I have thirteen years of experience.'
+        : '## Qué te preguntaron\n- Tell me about yourself';
+      if (r.stream) {
+        resp.writeHead(200, { 'content-type': 'text/event-stream' });
+        resp.end(`data: ${JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } })}\n\n`);
+      } else resp.end(JSON.stringify({ content: [{ type: 'text', text }] }));
+    });
+  });
+  await new Promise(r => server.listen(0, r));
+  process.env.JMC_ANTHROPIC_URL = `http://127.0.0.1:${server.address().port}`;
+  delete require.cache[require.resolve('../ai.js')];
+  const ai = require('../ai.js');
+  const cfg = { anthropicKey: 'k', model: 'm', profile: 'p' };
+  assert.match(await ai.summarize(cfg, { heard: ['Tell me about yourself'], answers: [] }), /Qué te preguntaron/);
+  const fb = await ai.feedback(cfg, 'Experience?', 'I have 13 years.', 'i have tirtin years');
+  assert.deepStrictEqual(fb, { score: 72, es: 'Bien. Repite "experience": ex-PI-rien-s.', better: 'I have thirteen years of experience.' });
+  server.close();
+});

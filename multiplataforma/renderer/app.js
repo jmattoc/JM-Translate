@@ -1,6 +1,6 @@
 // Página principal: captura el audio de la reunión, lo manda a Deepgram, muestra subtítulos
 // traducidos y pide al copiloto una respuesta cuando el entrevistador termina de hablar.
-/* global TranscriptState, deepgramUrl */
+/* global TranscriptState, deepgramUrl, recordHeard, recordAnswer, setCurrent, pushPhone, applyPhone, initPractice, currentAnswer */
 
 const $ = id => document.getElementById(id);
 let cfg = {};
@@ -44,7 +44,7 @@ async function loadSources() {
 async function openSettings() {
   for (const k of ['anthropicKey', 'deepgramKey', 'profile', 'job']) $(k).value = cfg[k] || '';
   $('engine').value = cfg.engine === 'deepgram' ? 'deepgram' : 'local';
-  for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop', 'autoStart']) $(k).checked = !!cfg[k];
+  for (const k of ['copilot', 'hideFromCapture', 'alwaysOnTop', 'autoStart', 'phone']) $(k).checked = !!cfg[k];
   await loadSources();
   $('settings').showModal();
 }
@@ -61,7 +61,9 @@ async function saveSettings() {
     hideFromCapture: $('hideFromCapture').checked,
     alwaysOnTop: $('alwaysOnTop').checked,
     autoStart: $('autoStart').checked,
+    phone: $('phone').checked,
   });
+  applyPhone();
   setStatus(session ? 'Escuchando' : 'Ajustes guardados', session ? 'live' : '');
 }
 
@@ -171,8 +173,9 @@ function teardown() {
 // ───────────── pronunciación: lee la respuesta en voz alta ─────────────
 // Mientras suena, se ignora el audio capturado para no tomar esta voz como si fuera el entrevistador.
 let speaking = false;
-function speak(rate) {
-  const text = $('copilotEn').textContent.trim();
+function setSpeaking(v) { speaking = v; }
+function speak(rate) { speakText($('copilotEn').textContent.trim(), rate); }
+function speakText(text, rate) {
   if (!text) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -191,7 +194,7 @@ function onDeepgram(msg) {
   if (speaking) return;
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') $('interim').textContent = ev.text;
-    else if (ev.type === 'final') { $('interim').textContent = ''; window.jmc.log('OIDO ' + ev.text); addLine(ev.text); }
+    else if (ev.type === 'final') { $('interim').textContent = ''; window.jmc.log('OIDO ' + ev.text); recordHeard(ev.text); addLine(ev.text); }
     else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
   }
 }
@@ -244,6 +247,7 @@ async function askCopilot(question, context) {
     $('copilotHint').textContent = (r.hint ? 'Preguntaron: ' + r.hint : 'Respuesta sugerida')
       + ` · empezó en ${(r.firstMs / 1000).toFixed(1)} s`;
     showAnswer(r);
+    recordAnswer(question, r);
     window.jmc.log(`COPILOTO (primer texto ${r.firstMs} ms, total ${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
     window.jmc.log(`PRONUNCIACION ${r.pron}`);
   } catch (err) {
@@ -277,6 +281,7 @@ function onCopilotPartial(id, partial) {
   if (id !== copilotRequest || partial.skip) return;
   if (partial.en) $('copilotHint').textContent = 'Respuesta sugerida (escribiendo…)';
   showAnswer(partial);
+  pushPhone(partial, true);
 }
 
 // ───────────── preparación para una oferta ─────────────
@@ -297,6 +302,7 @@ function renderPrep() {
       $('copilotBox').classList.remove('hidden');
       $('copilotHint').textContent = 'Práctica: ' + x.q;
       showAnswer(x);
+      setCurrent({ ...x, hint: x.qes || x.q });
     };
     list.append(item);
   });
@@ -331,8 +337,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   $('prepCloseBtn').onclick = () => $('prep').close();
   $('answerNowBtn').onclick = answerNow;
   window.jmc.onAnswerHotkey(answerNow);
-  $('viewBtn').onclick = async () => { cfg = await window.jmc.setConfig({ answerView: cfg.answerView === 'keys' ? 'full' : 'keys' }); applyView(); };
+  $('viewBtn').onclick = async () => { cfg = await window.jmc.setConfig({ answerView: cfg.answerView === 'keys' ? 'full' : 'keys' }); applyView(); pushPhone(currentAnswer); };
   applyView();
+  initPractice();
   window.jmc.onCopilotPartial(onCopilotPartial);
   $('speakBtn').onclick = () => speak(0.9);
   $('slowBtn').onclick = () => speak(0.65);

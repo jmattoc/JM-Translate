@@ -12,6 +12,7 @@
     <button id="startBtn" class="primary">Escuchar</button>
     <span id="status" class="status">Detenido</span>
     <button id="answerNowBtn" title="Pedir la respuesta ya, sin esperar la pausa (Cmd/Ctrl+Option+K)">⚡ Responder</button>
+    <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘</button>
     <button id="prepOpenBtn" title="Preguntas preparadas para esta oferta">📋 Práctica</button>
     <button id="settingsBtn" title="Ajustes">⚙</button>
   </header>
@@ -22,7 +23,8 @@
     <div id="copilotEn" class="en"></div>
     <div id="copilotPron" class="pron"></div>
     <div id="copilotEs" class="es"></div>
-    <div class="copilot-actions"><button id="viewBtn" title="Cambiar entre respuesta completa e ideas clave">🔑 Ideas clave</button><button id="speakBtn" title="Escuchar cómo se pronuncia (usa audífonos)">🔊 Escuchar</button><button id="slowBtn" title="Más lento">🐢 Lento</button></div>
+    <div class="copilot-actions"><button id="viewBtn" title="Cambiar entre respuesta completa e ideas clave">🔑 Ideas clave</button><button id="speakBtn" title="Escuchar cómo se pronuncia (usa audífonos)">🔊 Escuchar</button><button id="slowBtn" title="Más lento">🐢 Lento</button><button id="trainBtn" title="Léela en voz alta y te marco las palabras que no se entendieron">🎤 Practicar</button></div>
+    <div id="trainResult" class="train"></div>
   </section>
 
   <section id="lines" class="lines"></section>
@@ -61,6 +63,8 @@
       <label class="check"><input id="copilot" type="checkbox"> Copiloto IA (propone respuestas)</label>
       <label class="check"><input id="hideFromCapture" type="checkbox"> Ocultar al compartir pantalla</label>
       <label class="check"><input id="alwaysOnTop" type="checkbox"> Siempre encima</label>
+      <label class="check"><input id="phone" type="checkbox"> Teleprompter en el celular (misma wifi)</label>
+      <p class="note" id="phoneInfo"></p>
       <label class="check"><input id="autoStart" type="checkbox"> Escuchar al abrir (y reconectar sola si se corta)</label>
       <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K).</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
@@ -71,10 +75,34 @@
     <h2>Práctica para esta oferta</h2>
     <p class="note" id="prepCount"></p>
     <div id="prepList" class="prep-list"></div>
-    <menu><button id="prepBtn" type="button">Preparar 30 preguntas para esta oferta</button><button id="prepCloseBtn" type="button">Cerrar</button></menu>
+    <menu><button id="mockBtn" type="button">🎭 Simulacro</button><button id="prepBtn" type="button">Preparar 30 preguntas para esta oferta</button><button id="prepCloseBtn" type="button">Cerrar</button></menu>
+  </dialog>
+
+  <dialog id="history">
+    <h2>Historial de esta sesión</h2>
+    <p class="note" id="historyCount"></p>
+    <div id="historyList" class="prep-list"></div>
+    <pre id="summaryText" class="summary"></pre>
+    <p class="note link" id="summaryFile"></p>
+    <menu><button id="summaryBtn" type="button">📝 Resumen de la entrevista</button><button id="historyCloseBtn" type="button">Cerrar</button></menu>
+  </dialog>
+
+  <dialog id="mock">
+    <h2>🎭 Simulacro de entrevista</h2>
+    <p class="note" id="mockProgress"></p>
+    <div id="mockQ" class="mock-q"></div>
+    <div id="mockQes" class="note"></div>
+    <div id="mockResult" class="train"></div>
+    <menu>
+      <button id="mockRepeatBtn" type="button">🔊 Repetir</button>
+      <button id="mockRecBtn" type="button" class="primary">🎤 Responder</button>
+      <button id="mockNextBtn" type="button">Siguiente ➜</button>
+      <button id="mockCloseBtn" type="button">Cerrar</button>
+    </menu>
   </dialog>
 
   <script src="transcript.js"></script>
   <script src="app.js"></script>
+  <script src="practice.js"></script>
 </body>
 </html>
