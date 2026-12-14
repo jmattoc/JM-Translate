@@ -208,6 +208,7 @@ public partial class MainWindow : Window
         _settings.AnswerMode = _answerMode;
         _settings.VoiceCommands = _voiceCommandsOn;
         _settings.HideFromCapture = CaptureGuard.Enabled;
+        _settings.Copilot = _copilotOn;
         _settings.Save();
     }
 

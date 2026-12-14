@@ -54,6 +54,15 @@
             </StackPanel>
         </Grid>
 
+            <!-- Copiloto IA: respuesta propuesta para preguntas que no están en el banco -->
+            <Border x:Name="CopilotBorder" Visibility="Collapsed" Margin="0,8,0,0" Padding="12,8" CornerRadius="4" Background="#FF2B2F1F">
+                <StackPanel>
+                    <TextBlock x:Name="CopilotHint" FontSize="12" Foreground="#FFB8C48A" TextWrapping="Wrap" />
+                    <TextBlock x:Name="CopilotEn" FontSize="20" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock x:Name="CopilotEs" FontSize="14" Foreground="#FFC8C8C8" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+
             <!-- Sugerencia de respuesta del banco para la pregunta que acaban de hacer -->
             <Border x:Name="SuggestBorder" Visibility="Collapsed" Margin="0,8,0,0" Padding="12,8" CornerRadius="4" Background="#FF1F3A5F">
                 <TextBlock x:Name="SuggestText" FontSize="15" TextWrapping="Wrap" Foreground="White" />
@@ -88,6 +97,8 @@
                         <ComboBox x:Name="ModeCombo" Width="230"
                                   ToolTip="Sugerir: al oír una pregunta que encaja con el banco te muestra la respuesta; la envías con Ctrl+Alt+Enter. Automático: la envía sola tras una cuenta atrás que puedes cancelar con Ctrl+Alt+*." />
                         <CheckBox x:Name="VoiceCmdCheck" Content="Comandos de voz («banco, saludo»)" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="#FFE8E8E8" />
+                        <CheckBox x:Name="CopilotCheck" Content="Copiloto IA" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="#FFE8E8E8"
+                                  ToolTip="Si la pregunta no está en tu banco, la IA propone una respuesta corta en inglés sencillo basada en tu perfil (data/perfil.txt) para que la leas. Necesita data/anthropic-key.txt." />
                         <CheckBox x:Name="HideCaptureCheck" Content="Ocultar al compartir pantalla" IsChecked="True" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="#FFE8E8E8"
                                   ToolTip="Tú ves la ventana, pero no aparece cuando compartes o grabas la pantalla (Zoom, Teams, Meet, OBS)." />
                     </StackPanel>

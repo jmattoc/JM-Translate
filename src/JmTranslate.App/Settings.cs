@@ -21,6 +21,7 @@ internal sealed class Settings
     public int AnswerMode { get; set; } = 1;
     public bool VoiceCommands { get; set; } = true;
     public bool HideFromCapture { get; set; } = true;
+    public bool Copilot { get; set; } = true;
 
     private static string FilePath => Path.Combine(Paths.Data, "settings.json");
 

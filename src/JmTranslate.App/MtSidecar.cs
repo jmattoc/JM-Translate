@@ -65,6 +65,20 @@ internal sealed class MtSidecar : IDisposable
             .Select(r => (r.GetProperty("id").GetString() ?? "", r.GetProperty("score").GetDouble())).ToList();
     }
 
+    /// <summary>Copiloto: respuesta corta en inglés sencillo (y su traducción) a partir de tu perfil, con la API de Claude.</summary>
+    public async Task<(string En, string Es, string Hint, int Ms)> CopilotAsync(string question, IEnumerable<string> context)
+    {
+        var body = new StringContent(JsonSerializer.Serialize(new { question, context }), Encoding.UTF8, "application/json");
+        using var resp = await _http.PostAsync("/copilot", body);
+        var json = await resp.Content.ReadAsStringAsync();
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        if (!resp.IsSuccessStatusCode)
+            throw new InvalidOperationException(root.TryGetProperty("error", out var e) ? e.GetString() : resp.ReasonPhrase);
+        string Get(string name) => root.TryGetProperty(name, out var v) ? v.GetString() ?? "" : "";
+        return (Get("en"), Get("es"), Get("hint"), root.TryGetProperty("ms", out var ms) ? ms.GetInt32() : 0);
+    }
+
     /// <summary>Cambia el timbre de la voz sintética por el de models/mi-voz.*. Tarda ~0.65× la duración del audio.</summary>
     public async Task<float[]> CloneAsync(float[] samples, int sampleRate, string voiceId)
     {

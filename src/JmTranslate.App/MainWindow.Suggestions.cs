@@ -48,6 +48,7 @@ public partial class MainWindow
                 : "Este Windows no permite ocultar ventanas de la captura (requiere Windows 10 2004 o posterior).");
         };
 
+        InitCopilot();
         _suggestTimer.Tick += (_, _) => SuggestionTick();
         _suggestTimer.Start();
     }
@@ -57,6 +58,7 @@ public partial class MainWindow
     /// <summary>Se llama con cada frase que dicen ellos (ya reconocida).</summary>
     private void OnTheirUtterance(Utterance u)
     {
+        CopilotOnUtterance(u.Original);
         if (_answerMode == 0 || _muted) return;
         if (u.Original.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 3) return; // «Okay», «Thanks»…
         _ = SuggestAsync(u.Original);
@@ -68,7 +70,8 @@ public partial class MainWindow
         {
             var ranked = await PhraseMatcher.SuggestAsync(_mt, Bank, question);
             var good = ranked.Where(s => s.Score >= PhraseMatcher.SuggestMin).Take(3).ToList();
-            if (good.Count == 0) return; // nada del banco encaja: se conserva lo anterior
+            if (good.Count == 0) return; // nada del banco encaja: se conserva lo anterior (y responde el copiloto)
+            if (good[0].Score >= PhraseMatcher.AutoMin) CancelCopilot(); // el banco ya tiene la respuesta
 
             _suggestions = good;
             _suggestIndex = 0;
@@ -110,6 +113,7 @@ public partial class MainWindow
 
     private void SuggestionTick()
     {
+        CopilotTick();
         if (_suggestions.Count == 0) return;
         if (DateTime.Now - _suggestAt > TimeSpan.FromSeconds(60)) { ClearSuggestion(); return; }
         if (_autoPhrase is null) return;

@@ -1,6 +1,7 @@
 """Servicio local de traducción (Opus-MT + CTranslate2, CPU). Solo escucha en 127.0.0.1.
 
 POST /translate  {"pair": "en-es" | "es-en", "text": "..."}  ->  {"text": "...", "ms": 55}
+POST /copilot    {"question": "...", "context": ["..."]}  ->  {"en", "es", "hint", "ms"}  (API de Claude, ver copilot.py)
 GET  /health     ->  ok
 Todo en memoria: no se guarda nada.
 """
@@ -187,6 +188,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, "ok", "text/plain")
 
     def do_POST(self):
+        if self.path == "/copilot":
+            try:
+                sys.path.insert(0, HERE)
+                import copilot
+                n = int(self.headers.get("Content-Length", 0))
+                req = json.loads(self.rfile.read(n).decode("utf-8"))
+                out = copilot.answer(req["question"], req.get("context") or [])
+                self._send(200, json.dumps(out, ensure_ascii=False))
+            except Exception as e:  # noqa: BLE001
+                self._send(500, json.dumps({"error": str(e)}, ensure_ascii=False))
+            return
         if self.path == "/match":
             try:
                 n = int(self.headers.get("Content-Length", 0))

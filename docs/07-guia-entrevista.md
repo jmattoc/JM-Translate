@@ -81,3 +81,21 @@ El sistema compara por **significado**: «Walk me through your resume» activa �
 - Empieza con **Sugerir** en tus primeras entrevistas y pasa a Automático cuando confíes.
 
 **Comando de voz.** Di en español, con el micrófono normal: «**banco, saludo**», «banco, nube», «banco, disponibilidad», «banco translate gracias», o «banco, cinco» (la tecla 5 de la página actual). La frase sale y el comando **no se traduce**. Si no encuentra la respuesta, lo avisa en la barra de estado y tampoco la traduce. Cada frase admite sus propias palabras en la ventana Frases. Evita empezar frases normales con «banco».
+
+## 9. Copiloto IA (preguntas que no están en el banco)
+
+Cuando el entrevistador pregunta algo que tu banco no cubre, la IA propone una respuesta **corta, en inglés sencillo y basada solo en tu perfil**. Aparece en un recuadro verde oscuro: arriba el inglés en grande (para que lo leas con tu voz) y debajo la traducción al español (para que entiendas lo que vas a decir).
+
+**Preparación (una sola vez)**
+1. Crea una clave en https://console.anthropic.com (API Keys) y carga saldo; una entrevista de 1 hora cuesta centavos con el modelo rápido.
+2. Guarda la clave en `data/anthropic-key.txt` (solo la clave, una línea). `data/` está fuera de Git.
+3. Copia tu perfil a `data/perfil.txt`: CV, logros con números e historias STAR. Sirve tal cual `mi-base-entrevista.txt` de ingles-conversado.
+4. Marca **Copiloto IA** en «Ellos → yo».
+
+**Cómo se comporta**
+- Espera ~1 s a que el entrevistador termine de hablar y responde en ~1–2 s.
+- Usa las últimas frases de la conversación, así entiende repreguntas («¿y por qué no usaste Kafka ahí?»).
+- Si el banco ya tiene una respuesta clara (≥ 75 %), no consulta a la IA y se usa el banco.
+- Si el perfil no cubre algo, responde con honestidad en vez de inventar.
+- Prueba rápida sin la app: `python tools/copilot.py "Tell me about a hard technical decision."`
+- Modelo: variable `JMT_COPILOT_MODEL` (por defecto `claude-haiku-5-5`, el más rápido).

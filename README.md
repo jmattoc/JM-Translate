@@ -4,7 +4,9 @@ Traducción de voz bidireccional en vivo **Español ↔ Inglés** para entrevist
 
 - **Ellos → yo:** escucho en español (voz) y/o leo subtítulos.
 - **Yo → ellos:** hablo en español y ellos me oyen en inglés (micrófono virtual).
-- 100 % local, sin costo, sin guardar datos.
+- **Copiloto IA (opcional):** si la pregunta no está en tu banco, propone una respuesta corta en inglés sencillo basada en tu perfil (API de Claude; ver docs/07 §9).
+- **Oculta sus ventanas al compartir pantalla** (casilla «Ocultar al compartir pantalla»).
+- Traducción 100 % local, sin costo, sin guardar datos (el copiloto es lo único que usa la nube).
 
 ## Documentación
 
