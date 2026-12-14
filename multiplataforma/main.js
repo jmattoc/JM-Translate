@@ -22,6 +22,10 @@ let win;
 
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
+  // Si no pegaste un perfil en Ajustes, se usa perfil.txt junto a la app (fuera de Git).
+  if (!cfg.profile || !cfg.profile.trim()) {
+    try { cfg.profile = fs.readFileSync(path.join(__dirname, 'perfil.txt'), 'utf8'); } catch { /* sin perfil */ }
+  }
 }
 
 function saveConfig() {
