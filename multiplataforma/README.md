@@ -58,3 +58,16 @@ Con `npm start` en Mac, el permiso aparece a nombre de «Electron». Si «Audio 
 npm test                                           # lógica: subtítulos, fin de turno, copiloto (API simulada)
 xvfb-run -a npx electron test/smoke.js             # Linux sin pantalla: abre la app y guarda capturas
 ```
+
+## 🗣 Mi voz en inglés
+
+Hablas en español al micrófono y la reunión te escucha en inglés, con tu propia voz si la clonas.
+
+Cómo funciona: tu micrófono → voz a texto en tu computadora (español) → Claude lo pasa a inglés hablado → ElevenLabs (o OpenAI) genera la voz → se reproduce en un **micrófono virtual** que eliges como micrófono en Meet, Teams, Zoom o WhatsApp.
+
+1. Instala el micrófono virtual: Mac → BlackHole 2ch (`brew install blackhole-2ch`); Windows → VB-CABLE (vb-audio.com/Cable).
+2. Ajustes → «Mi voz en inglés»: pega la clave de ElevenLabs, elige la salida «BlackHole 2ch» (Windows: «CABLE Input») y pulsa **Clonar mi voz** (lees un texto durante un minuto).
+3. En la reunión, elige como micrófono «BlackHole 2ch» (Windows: «CABLE Output»). Usa audífonos.
+4. Pulsa **🗣 Mi voz en inglés** o Cmd/Ctrl+Option+V. Habla en frases cortas: cada pausa breve se traduce y suena (≈1,5–3 s).
+
+Para hablar con tu voz real (sin traducir), vuelve a elegir tu micrófono normal en la reunión.

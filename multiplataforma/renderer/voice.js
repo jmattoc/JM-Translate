@@ -1,0 +1,219 @@
+// «Mi voz en inglés»: hablas en español al micrófono y la reunión te escucha en inglés.
+// micrófono → voz a texto local (español) → Claude (inglés) → ElevenLabs/OpenAI (voz, clonada si quieres)
+// → se reproduce en un micrófono virtual (BlackHole 2ch en Mac, CABLE Input en Windows),
+//   que eliges como micrófono en Meet, Teams, Zoom o WhatsApp.
+
+const voice = { on: false, stream: null, ctx: null, queue: Promise.resolve(), playing: 0, said: [], cloneRec: null, cloneTimer: null };
+
+const CLONE_TEXT = `Lee esto con calma, con tu voz normal, como si hablaras en una reunión (un minuto):
+
+«Hola, mi nombre es Javier Matto. Trabajo hace más de trece años desarrollando software, la mayor parte con .NET, SQL Server y la nube de AWS y Azure. Hoy lidero la parte técnica de una empresa de software contable: reviso el código, defino la arquitectura y automatizo los despliegues con GitLab y Docker. Me gusta resolver problemas difíciles, enseñar a mi equipo y entregar a tiempo. En mi último proyecto integramos SAP con otras plataformas y bajamos los despliegues de cuatro horas a pocos minutos. Cuando algo falla en producción, primero mantengo la calma, reviso los registros, encuentro la causa y después dejo una mejora para que no vuelva a pasar.»
+
+Luego puedes seguir contando, con tus palabras, qué hiciste esta semana.`;
+
+function voiceUi(text, cls = '') {
+  const el = $('voiceBox');
+  el.classList.remove('hidden');
+  $('voiceState').textContent = text;
+  $('voiceState').className = 'vstate ' + cls;
+}
+
+function addVoiceLine(es, en, ms) {
+  const row = document.createElement('div');
+  row.className = 'vline';
+  const a = document.createElement('div'); a.className = 'ves'; a.textContent = '🇪🇸 ' + es;
+  const b = document.createElement('div'); b.className = 'ven'; b.textContent = '🇺🇸 ' + (en || '…');
+  const c = document.createElement('span'); c.className = 'vms'; c.textContent = ms ? ` ${(ms / 1000).toFixed(1)} s` : '';
+  b.append(c);
+  row.append(a, b);
+  const box = $('voiceLines');
+  box.prepend(row);
+  while (box.children.length > 6) box.lastChild.remove();
+  return { set(enText, total) { b.firstChild.textContent = '🇺🇸 ' + enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; } };
+}
+
+/** Reproduce el MP3 en el micrófono virtual y, si quieres, también en tus audífonos. */
+async function playVoice(arrayBuffer) {
+  const url = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
+  const players = [];
+  const out = new Audio(url);
+  if (cfg.voiceOutput) {
+    try { await out.setSinkId(cfg.voiceOutput); } catch (err) { voiceUi('No encuentro el micrófono virtual elegido (' + err.message + '). Revisa Ajustes.', 'error'); }
+  }
+  players.push(out);
+  if (cfg.voiceMonitor && cfg.voiceOutput) players.push(new Audio(url)); // copia por la salida normal (tus audífonos)
+  voice.playing++;
+  setSpeaking(true); // tu propia voz en inglés no se toma como pregunta del entrevistador
+  try {
+    await Promise.all(players.map(p => new Promise(resolve => {
+      p.onended = p.onerror = resolve;
+      p.play().catch(resolve);
+    })));
+  } finally {
+    voice.playing--;
+    URL.revokeObjectURL(url);
+    if (!voice.playing) setTimeout(() => { if (!voice.playing) setSpeaking(false); }, 400);
+  }
+}
+
+function onVoiceMessage(m) {
+  if (!voice.on || m.type !== 'Results') return;
+  const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
+  if (!text) return;
+  if (!m.is_final) { $('voiceInterim').textContent = '🎤 ' + text; return; }
+  $('voiceInterim').textContent = '';
+  const t0 = Date.now();
+  const line = addVoiceLine(text, '', 0);
+  const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
+  // La traducción y la voz se piden en seguida; se reproducen en orden.
+  const job = window.jmc.voiceSpeak(text, context).catch(err => ({ error: err.message }));
+  voice.queue = voice.queue.then(async () => {
+    const r = await job;
+    if (r.error) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (!r.en) { line.set('(nada que decir)'); return; }
+    line.set(r.en, Date.now() - t0);
+    voice.said.push(r.en);
+    window.jmc.log(`MIVOZ [${text}] => ${r.en} (ia ${r.msAi} ms, voz ${r.msTts} ms, total ${Date.now() - t0} ms)`);
+    if (voice.on) await playVoice(r.audio);
+  });
+}
+
+async function startVoice() {
+  if (!cfg.anthropicKey) return voiceUi('Falta la clave de Anthropic (Ajustes).', 'error');
+  const provider = cfg.ttsProvider || 'elevenlabs';
+  if (provider === 'elevenlabs' ? !cfg.elevenKey : !cfg.openaiKey) {
+    return voiceUi(`Falta la clave de ${provider === 'openai' ? 'OpenAI' : 'ElevenLabs'}: Ajustes → «Mi voz en inglés».`, 'error');
+  }
+  voiceUi('Preparando…');
+  const r = await window.jmc.voiceStart();
+  if (!r.ok) return voiceUi('No pude iniciar: ' + r.error, 'error');
+  try {
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (err) {
+    window.jmc.voiceStop();
+    return voiceUi('No pude usar el micrófono: ' + err.message, 'error');
+  }
+  voice.ctx = new AudioContext({ sampleRate: 16000 });
+  await voice.ctx.audioWorklet.addModule('pcm-worklet.js');
+  const node = new AudioWorkletNode(voice.ctx, 'pcm-worklet');
+  voice.ctx.createMediaStreamSource(voice.stream).connect(node);
+  node.port.onmessage = e => {
+    // Si te escuchas por parlantes, no tomar tu propia voz en inglés como si hablaras tú.
+    if (voice.playing && cfg.voiceMonitor) return;
+    window.jmc.voiceAudio(e.data);
+  };
+  voice.on = true;
+  $('voiceBtn').textContent = '⏹ Mi voz';
+  $('voiceBtn').classList.add('rec');
+  const where = cfg.voiceOutput ? 'en el micrófono virtual' : 'por tus parlantes (elige el micrófono virtual en Ajustes)';
+  voiceUi(`🟢 Habla en español: sale en inglés ${where}. En la reunión elige como micrófono «${window.jmc.platform === 'darwin' ? 'BlackHole 2ch' : 'CABLE Output'}».`, 'live');
+}
+
+async function stopVoice() {
+  voice.on = false;
+  window.jmc.voiceStop();
+  if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
+  if (voice.ctx) await voice.ctx.close().catch(() => {});
+  voice.stream = voice.ctx = null;
+  $('voiceBtn').textContent = '🗣 Mi voz en inglés';
+  $('voiceBtn').classList.remove('rec');
+  $('voiceInterim').textContent = '';
+  voiceUi('En pausa. Pulsa «Mi voz en inglés» (Cmd/Ctrl+Option+V) para seguir.');
+}
+
+const toggleVoice = () => (voice.on ? stopVoice() : startVoice());
+
+// ── Ajustes de la voz ──
+
+async function loadVoiceSettings() {
+  $('ttsProvider').value = cfg.ttsProvider || 'elevenlabs';
+  $('elevenKey').value = cfg.elevenKey || '';
+  $('openaiKey').value = cfg.openaiKey || '';
+  $('openaiVoice').value = cfg.openaiVoice || 'onyx';
+  $('voiceMonitor').checked = cfg.voiceMonitor !== false;
+  $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
+  $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
+  const sel = $('voiceOutput');
+  sel.innerHTML = '';
+  sel.add(new Option('— parlantes / audífonos (para probar) —', ''));
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  devices.filter(d => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications').forEach(d => {
+    sel.add(new Option(d.label || 'salida ' + d.deviceId.slice(0, 6), d.deviceId));
+  });
+  if (cfg.voiceOutput && [...sel.options].some(o => o.value === cfg.voiceOutput)) sel.value = cfg.voiceOutput;
+  else {
+    const virtual = [...sel.options].find(o => /blackhole|cable input|vb-audio/i.test(o.text));
+    sel.value = virtual ? virtual.value : '';
+  }
+  $('voiceOutputNote').textContent = [...sel.options].some(o => /blackhole|cable input|vb-audio/i.test(o.text))
+    ? 'Elige el micrófono virtual. En la reunión pon como micrófono ' + (window.jmc.platform === 'darwin' ? '«BlackHole 2ch».' : '«CABLE Output».')
+    : (window.jmc.platform === 'darwin'
+      ? 'Falta el micrófono virtual: instala BlackHole 2ch (existingsound.com/blackhole o «brew install blackhole-2ch») y vuelve a abrir Ajustes.'
+      : 'Falta el micrófono virtual: instala VB-CABLE (vb-audio.com/Cable) y vuelve a abrir Ajustes.');
+}
+
+async function saveVoiceSettings() {
+  await window.jmc.setConfig({
+    ttsProvider: $('ttsProvider').value,
+    elevenKey: $('elevenKey').value.trim(),
+    openaiKey: $('openaiKey').value.trim(),
+    openaiVoice: $('openaiVoice').value,
+    voiceOutput: $('voiceOutput').value,
+    voiceMonitor: $('voiceMonitor').checked,
+    voiceSpeed: Number($('voiceSpeed').value) || 1,
+  });
+  cfg = await window.jmc.getConfig();
+}
+
+async function testVoice() {
+  await saveVoiceSettings();
+  $('cloneInfo').textContent = 'Probando…';
+  try {
+    await playVoice(await window.jmc.voiceTts("Hi everyone, this is my English voice. Can you hear me well?"));
+    $('cloneInfo').textContent = 'Si sonó, la voz funciona. ' + (cfg.elevenVoiceId ? '(voz clonada)' : '');
+  } catch (err) { $('cloneInfo').textContent = '⚠ ' + err.message; }
+}
+
+async function toggleClone() {
+  if (!voice.cloneRec) {
+    await saveVoiceSettings();
+    if (!cfg.elevenKey) { $('cloneInfo').textContent = 'Primero pega tu clave de ElevenLabs.'; return; }
+    try { voice.cloneRec = await recordMic(); } catch (err) { $('cloneInfo').textContent = 'Micrófono: ' + err.message; return; }
+    $('cloneText').textContent = CLONE_TEXT;
+    $('cloneText').classList.remove('hidden');
+    let s = 0;
+    $('cloneBtn').textContent = '⏹ Terminar (0 s)';
+    voice.cloneTimer = setInterval(() => {
+      s++;
+      $('cloneBtn').textContent = `⏹ Terminar (${s} s${s < 60 ? ', mínimo 60' : ''})`;
+      if (s >= 150) toggleClone();
+    }, 1000);
+    return;
+  }
+  clearInterval(voice.cloneTimer);
+  const rec = voice.cloneRec;
+  voice.cloneRec = null;
+  $('cloneBtn').textContent = '🎙 Clonar mi voz';
+  $('cloneText').classList.add('hidden');
+  const buf = await rec.stop();
+  if (buf.byteLength < 16000 * 2 * 30) { $('cloneInfo').textContent = 'Muy corto: graba al menos un minuto.'; return; }
+  $('cloneInfo').textContent = 'Subiendo tu voz a ElevenLabs…';
+  try {
+    await window.jmc.voiceClone(buf);
+    cfg = await window.jmc.getConfig();
+    $('ttsProvider').value = 'elevenlabs';
+    $('cloneInfo').textContent = '✅ Tu voz clonada está lista. Pulsa «Probar voz».';
+  } catch (err) { $('cloneInfo').textContent = '⚠ ' + err.message; }
+}
+
+function initVoice() {
+  $('voiceBtn').onclick = toggleVoice;
+  window.jmc.onVoiceHotkey(toggleVoice);
+  window.jmc.onVoice(onVoiceMessage);
+  $('settingsBtn').addEventListener('click', () => loadVoiceSettings());
+  $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });
+  $('voiceTestBtn').onclick = testVoice;
+  $('cloneBtn').onclick = toggleClone;
+}
+
+window.addEventListener('DOMContentLoaded', initVoice);

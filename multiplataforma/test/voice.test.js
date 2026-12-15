@@ -1,0 +1,53 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+
+function server(handler) {
+  return new Promise(resolve => { const s = http.createServer(handler); s.listen(0, () => resolve(s)); });
+}
+
+test('tts: ElevenLabs con voz clonada y OpenAI arman bien la petición', () => {
+  const tts = require('../tts');
+  const e = tts.buildElevenRequest({ elevenKey: 'k', elevenVoiceId: 'v1' }, 'Hello');
+  assert.match(e.url, /\/v1\/text-to-speech\/v1\?/);
+  assert.strictEqual(JSON.parse(e.init.body).model_id, 'eleven_flash_v2_5');
+  assert.strictEqual(e.init.headers['xi-api-key'], 'k');
+  const d = tts.buildElevenRequest({ elevenKey: 'k' }, 'Hi');
+  assert.ok(d.url.includes(tts.ELEVEN_DEFAULT_VOICE));
+  const o = tts.buildOpenAiRequest({ openaiKey: 'o' }, 'Hi');
+  assert.strictEqual(JSON.parse(o.init.body).voice, 'onyx');
+});
+
+test('tts: WAV válido', () => {
+  const { pcmToWav } = require('../tts');
+  const w = pcmToWav(new Int16Array([0, 1000, -1000]));
+  assert.strictEqual(w.toString('ascii', 0, 4), 'RIFF');
+  assert.strictEqual(w.length, 44 + 6);
+  assert.strictEqual(w.readInt16LE(46), 1000);
+});
+
+test('voz: español → inglés → audio (servidores falsos) y SKIP no habla', async () => {
+  let claudeReply = 'I have more than ten years with .NET.';
+  const claude = await server((req, res) => {
+    let b = ''; req.on('data', c => (b += c)); req.on('end', () => {
+      const body = JSON.parse(b);
+      assert.match(body.messages[0].content, /Translate now: tengo más de diez años/);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ content: [{ type: 'text', text: claudeReply }] }));
+    });
+  });
+  const eleven = await server((req, res) => { res.setHeader('content-type', 'audio/mpeg'); res.end(Buffer.from('ID3fakeMP3')); });
+  process.env.JMC_ANTHROPIC_URL = `http://127.0.0.1:${claude.address().port}/v1/messages`;
+  process.env.JMC_ELEVEN_URL = `http://127.0.0.1:${eleven.address().port}`;
+  for (const m of ['../ai', '../tts']) delete require.cache[require.resolve(m)];
+  const ai = require('../ai');
+  const tts = require('../tts');
+  const cfg = { anthropicKey: 'a', model: 'm', elevenKey: 'e' };
+  const r = await ai.speakAs(cfg, 'tengo más de diez años con .NET', ['They: tell me about you']);
+  assert.strictEqual(r.en, 'I have more than ten years with .NET.');
+  const audio = await tts.synthesize(cfg, r.en);
+  assert.strictEqual(Buffer.from(audio).toString(), 'ID3fakeMP3');
+  claudeReply = 'SKIP';
+  assert.strictEqual((await ai.speakAs(cfg, 'tengo más de diez años eh', [])).en, '');
+  claude.close(); eleven.close();
+});

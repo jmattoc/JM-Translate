@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' wss://api.deepgram.com; style-src 'self'; script-src 'self'">
+        content="default-src 'self'; connect-src 'self' wss://api.deepgram.com; media-src 'self' blob:; style-src 'self'; script-src 'self'">
   <title>JM Copilot</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -20,7 +20,13 @@
   <div class="quick">
     <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
     <button id="emergencyBtn" title="Frases listas para ganar tiempo">🆘 Frases</button>
+    <button id="voiceBtn" title="Hablas en español y te escuchan en inglés, con tu voz (Cmd/Ctrl+Option+V)">🗣 Mi voz en inglés</button>
   </div>
+  <section id="voiceBox" class="voice hidden">
+    <div id="voiceState" class="vstate"></div>
+    <div id="voiceInterim" class="vinterim"></div>
+    <div id="voiceLines"></div>
+  </section>
   <div id="emergency" class="emergency hidden"></div>
 
   <section id="copilotBox" class="copilot hidden">
@@ -71,8 +77,31 @@
       <label class="check"><input id="alwaysOnTop" type="checkbox"> Siempre encima</label>
       <label class="check"><input id="phone" type="checkbox"> Teleprompter en el celular (misma wifi)</label>
       <p class="note" id="phoneInfo"></p>
+      <h3>🗣 Mi voz en inglés</h3>
+      <label>Voz
+        <select id="ttsProvider">
+          <option value="elevenlabs">ElevenLabs (puede ser tu propia voz clonada)</option>
+          <option value="openai">OpenAI (voces estándar, más barato)</option>
+        </select>
+      </label>
+      <label>Clave de ElevenLabs <input id="elevenKey" type="password" autocomplete="off" placeholder="sk_…"></label>
+      <label>Clave de OpenAI (solo si eliges OpenAI) <input id="openaiKey" type="password" autocomplete="off" placeholder="sk-…"></label>
+      <label>Voz de OpenAI
+        <select id="openaiVoice"><option>onyx</option><option>ash</option><option>echo</option><option>verse</option><option>alloy</option><option>sage</option></select>
+      </label>
+      <label>Velocidad
+        <select id="voiceSpeed"><option value="0.9">un poco lenta</option><option value="1">normal</option><option value="1.1">un poco rápida</option></select>
+      </label>
+      <label>Salida de tu voz en inglés (micrófono virtual)
+        <select id="voiceOutput"></select>
+      </label>
+      <p class="note" id="voiceOutputNote"></p>
+      <label class="check"><input id="voiceMonitor" type="checkbox"> Escucharme también en mis audífonos</label>
+      <menu class="inline"><button id="cloneBtn" type="button">🎙 Clonar mi voz</button><button id="voiceTestBtn" type="button">🔊 Probar voz</button></menu>
+      <p class="note" id="cloneInfo"></p>
+      <pre id="cloneText" class="clone-text hidden"></pre>
       <label class="check"><input id="autoStart" type="checkbox"> Escuchar al abrir (y reconectar sola si se corta)</label>
-      <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K) · dilo en español Ctrl+Alt+L (Mac: Cmd+Option+L).</p>
+      <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K) · dilo en español Ctrl+Alt+L (Mac: Cmd+Option+L) · mi voz en inglés Ctrl+Alt+V (Mac: Cmd+Option+V).</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
     </form>
   </dialog>
@@ -110,5 +139,6 @@
   <script src="transcript.js"></script>
   <script src="app.js"></script>
   <script src="practice.js"></script>
+  <script src="voice.js"></script>
 </body>
 </html>

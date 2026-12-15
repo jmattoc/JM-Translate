@@ -1,0 +1,96 @@
+// Texto a voz en la nube para «Mi voz en inglés». Corre en el proceso principal: las claves no pasan por la página.
+//   ElevenLabs: voz clonada (la tuya) o una voz de su catálogo; modelo flash, el más rápido.
+//   OpenAI: voces predefinidas, más barato.
+// Devuelve el audio MP3 como ArrayBuffer; la página lo reproduce en el dispositivo que elijas (micrófono virtual).
+
+const ELEVEN_URL = process.env.JMC_ELEVEN_URL || 'https://api.elevenlabs.io';
+const OPENAI_URL = process.env.JMC_OPENAI_URL || 'https://api.openai.com';
+const ELEVEN_DEFAULT_VOICE = 'JBFqnCBsd6RMkjVDRZzb'; // «George», voz masculina del catálogo, por si aún no clonaste la tuya
+
+async function fail(res, who) {
+  let detail = '';
+  try { const d = await res.json(); detail = d?.detail?.message || d?.detail || d?.error?.message || ''; } catch { /* sin cuerpo */ }
+  if (typeof detail !== 'string') detail = JSON.stringify(detail);
+  return new Error(`${who} respondió ${res.status}${detail ? ': ' + detail : ''}`);
+}
+
+function buildElevenRequest(cfg, text) {
+  const voice = cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE;
+  return {
+    url: `${ELEVEN_URL}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128&optimize_streaming_latency=3`,
+    init: {
+      method: 'POST',
+      headers: { 'xi-api-key': cfg.elevenKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
+      body: JSON.stringify({
+        text,
+        model_id: 'eleven_flash_v2_5',
+        language_code: 'en',
+        voice_settings: { stability: 0.5, similarity_boost: 0.85, speed: cfg.voiceSpeed || 1.0 },
+      }),
+    },
+  };
+}
+
+function buildOpenAiRequest(cfg, text) {
+  return {
+    url: `${OPENAI_URL}/v1/audio/speech`,
+    init: {
+      method: 'POST',
+      headers: { authorization: `Bearer ${cfg.openaiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini-tts',
+        voice: cfg.openaiVoice || 'onyx',
+        input: text,
+        instructions: 'Calm, confident professional on a work video call. Natural pace.',
+        response_format: 'mp3',
+        speed: cfg.voiceSpeed || 1.0,
+      }),
+    },
+  };
+}
+
+/** Texto en inglés → MP3. */
+async function synthesize(cfg, text) {
+  const provider = cfg.ttsProvider || 'elevenlabs';
+  let req;
+  if (provider === 'openai') {
+    if (!cfg.openaiKey) throw new Error('Falta la clave de OpenAI (Ajustes → Mi voz en inglés).');
+    req = buildOpenAiRequest(cfg, text);
+  } else {
+    if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs (Ajustes → Mi voz en inglés).');
+    req = buildElevenRequest(cfg, text);
+  }
+  const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
+  return await res.arrayBuffer();
+}
+
+/** Clona tu voz en ElevenLabs a partir de una grabación (WAV). Devuelve el voice_id. */
+async function cloneVoice(cfg, wav) {
+  if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs.');
+  const form = new FormData();
+  form.append('name', 'JM Copilot - mi voz');
+  form.append('description', 'Voz de Javier para hablar en inglés en llamadas');
+  form.append('remove_background_noise', 'true');
+  form.append('files', new Blob([wav], { type: 'audio/wav' }), 'mi-voz.wav');
+  const res = await fetch(`${ELEVEN_URL}/v1/voices/add`, {
+    method: 'POST', headers: { 'xi-api-key': cfg.elevenKey }, body: form, signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw await fail(res, 'ElevenLabs');
+  const data = await res.json();
+  if (!data.voice_id) throw new Error('ElevenLabs no devolvió el id de la voz.');
+  return data.voice_id;
+}
+
+/** PCM de 16 bits mono → archivo WAV. */
+function pcmToWav(int16, rate = 16000) {
+  const buf = Buffer.alloc(44 + int16.length * 2);
+  buf.write('RIFF', 0); buf.writeUInt32LE(36 + int16.length * 2, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(int16.length * 2, 40);
+  for (let i = 0; i < int16.length; i++) buf.writeInt16LE(int16[i], 44 + i * 2);
+  return buf;
+}
+
+module.exports = { synthesize, cloneVoice, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

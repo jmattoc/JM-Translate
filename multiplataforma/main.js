@@ -5,6 +5,7 @@ const path = require('path');
 const ai = require('./ai');
 const { modelsReady } = require('./local-stt');
 const { PhoneServer } = require('./phone');
+const tts = require('./tts');
 
 const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
 
@@ -23,6 +24,15 @@ const DEFAULTS = {
   answerView: 'full',        // 'full' = respuesta completa grande; 'keys' = ideas clave grandes
   job: '',                   // descripción del puesto de la entrevista actual
   prep: [],                  // preguntas y respuestas preparadas para esa oferta
+  // «Mi voz en inglés»: hablas en español, sale en inglés por un micrófono virtual
+  ttsProvider: 'elevenlabs', // 'elevenlabs' (puede clonar tu voz) | 'openai'
+  elevenKey: '',
+  elevenVoiceId: '',         // se llena solo al clonar tu voz
+  openaiKey: '',
+  openaiVoice: 'onyx',
+  voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
+  voiceMonitor: true,        // escucharte también por tus audífonos
+  voiceSpeed: 1.0,
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -175,6 +185,46 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('file:show', (_e, file) => shell.showItemInFolder(file));
 
+  // ── «Mi voz en inglés»: otro motor de voz a texto, solo para tu micrófono ──
+  let voiceWorker = null;
+  const killVoice = () => { if (voiceWorker) { try { voiceWorker.kill(); } catch { /* ya cerrado */ } voiceWorker = null; } };
+  ipcMain.handle('voice:start', e => new Promise(resolve => {
+    killVoice();
+    if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz.' });
+    const sender = e.sender;
+    const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-mi-voz' });
+    voiceWorker = w;
+    let settled = false;
+    w.on('message', m => {
+      if (m.type === 'ready' && !settled) { settled = true; resolve({ ok: true }); }
+      else if (m.type === 'error' && !settled) { settled = true; resolve({ ok: false, error: m.error }); }
+      else if (m.type === 'msg' && !sender.isDestroyed()) sender.send('voice:message', m.msg);
+    });
+    w.on('exit', code => {
+      if (!settled) { settled = true; resolve({ ok: false, error: `el motor de voz se cerró (${code})` }); }
+      if (voiceWorker === w) voiceWorker = null;
+    });
+    w.postMessage({ type: 'init', modelsDir: MODELS_DIR });
+  }));
+  ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
+  ipcMain.on('voice:stop', killVoice);
+  app.on('will-quit', killVoice);
+  // español → inglés (Claude) → audio (ElevenLabs/OpenAI). Devuelve { en, audio, msAi, msTts }.
+  ipcMain.handle('voice:speak', async (_e, spanish, context) => {
+    const r = await ai.speakAs(cfg, spanish, context);
+    if (!r.en) return { en: '', msAi: r.ms };
+    const t0 = Date.now();
+    const audio = await tts.synthesize(cfg, r.en);
+    return { en: r.en, audio, msAi: r.ms, msTts: Date.now() - t0 };
+  });
+  ipcMain.handle('voice:tts', (_e, text) => tts.synthesize(cfg, text));
+  ipcMain.handle('voice:clone', async (_e, buf) => {
+    const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
+    cfg = { ...cfg, elevenVoiceId: voiceId, ttsProvider: 'elevenlabs' };
+    saveConfig();
+    return voiceId;
+  });
+
   // ── teleprompter en el celular ──
   const phone = new PhoneServer();
   const applyPhone = async () => {
@@ -201,7 +251,9 @@ app.whenReady().then(() => {
   // Mostrar/ocultar la ventana desde cualquier app.
   // Pedir la respuesta ya, sin esperar la pausa del entrevistador.
   // «Dilo en español»: pulsa para empezar a hablar, vuelve a pulsar para terminar.
+  // «Mi voz en inglés»: activa o pausa la interpretación de tu micrófono.
   globalShortcut.register('CommandOrControl+Alt+L', () => { if (win) win.webContents.send('hotkey:say'); });
+  globalShortcut.register('CommandOrControl+Alt+V', () => { if (win) win.webContents.send('hotkey:voice'); });
   globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;

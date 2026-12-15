@@ -59,6 +59,16 @@ PRON: <the English written for a Spanish speaker to read aloud, Spanish spelling
 ES: <what they said, cleaned up, in Spanish>
 HINT: <3-6 words in Spanish: what it is about>`;
 
+const VOICE_RULES = `You are a live voice interpreter for a Spanish speaker in a work video call held in English.
+They speak Spanish into the microphone; your English text is read aloud right away with a synthetic voice in their name.
+Rules:
+- Translate what they said into natural spoken English, first person, same meaning and tone. Do not add facts, opinions or greetings that were not said.
+- Keep it short and clear: spoken style, short sentences. Keep technical terms, product names and numbers exactly (C#, .NET, Keycloak, AWS, SQL Server...).
+- The Spanish comes from speech recognition and may have errors or cut words: fix obvious recognition mistakes using the context.
+- If it is only a filler, noise or an unfinished fragment with no meaning ("eh", "este...", "o sea"), reply with exactly: SKIP
+- If it is already English, return it cleaned up.
+Reply with the English text only, nothing else.`;
+
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
   const text = rules
@@ -75,6 +85,12 @@ function buildCopilotRequest(question, context, profile, model, job) {
 
 function buildTranslateRequest(text, model) {
   return { model, max_tokens: 300, system: TRANSLATE_SYSTEM, messages: [{ role: 'user', content: text }] };
+}
+
+function buildVoiceRequest(spanish, context, model) {
+  const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
+  const user = (recent ? `Recent conversation (for context only, do not translate):\n${recent}\n\n` : '') + `Translate now: ${spanish}`;
+  return { model, max_tokens: 400, system: [{ type: 'text', text: VOICE_RULES, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
 }
 
 function buildPrepRequest(profile, job, model) {
@@ -195,6 +211,13 @@ async function sayInEnglish(cfg, spanish, context, onPartial) {
   return { ...parseCopilotReply(text), ms: Date.now() - t0, firstMs };
 }
 
+/** «Mi voz en inglés»: español dicho al micrófono → inglés para leer en voz alta. '' si era ruido o relleno. */
+async function speakAs(cfg, spanish, context) {
+  const t0 = Date.now();
+  const out = (await callClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model), 10000)).trim();
+  return { en: /^SKIP\b/.test(out) ? '' : out.replace(/^["“]|["”]$/g, ''), ms: Date.now() - t0 };
+}
+
 /** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */
 async function summarize(cfg, session) {
   const heard = (session.heard || []).slice(-200).map(h => `- ${h}`).join('\n') || '(nothing)';
@@ -241,4 +264,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest };

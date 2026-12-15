@@ -6,7 +6,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/logic.test.js",
+    "test": "node --test test/logic.test.js test/voice.test.js",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win"
   },
@@ -22,6 +22,7 @@
       "ai.js",
       "local-stt.js",
       "phone.js",
+      "tts.js",
       "stt-worker.js",
       "renderer/**",
       "models/**"
@@ -29,7 +30,7 @@
     "mac": {
       "target": "dmg",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "JM Copilot escucha el audio de la reunión para mostrar subtítulos.",
+        "NSMicrophoneUsageDescription": "JM Copilot usa tu micrófono para practicar y para pasar tu voz al inglés.",
         "NSAudioCaptureUsageDescription": "JM Copilot captura el audio del sistema (la reunión) para mostrar subtítulos.",
         "NSScreenCaptureUsageDescription": "macOS pide este permiso para poder capturar el audio del sistema."
       }
