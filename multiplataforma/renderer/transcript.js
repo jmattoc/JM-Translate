@@ -64,4 +64,24 @@ class TranscriptState {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { TranscriptState, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * «Mi voz en inglés»: junta los trozos que corta el detector de voz hasta tener una idea completa,
+ * para no traducir medias frases. Se envía en cuanto el texto termina en . ? ! (el motor local puntúa),
+ * al pasar ~1 s de silencio (UtteranceEnd), o si se acumula demasiado texto.
+ */
+class SentenceJoiner {
+  constructor(maxWords = 30) { this.buf = ''; this.maxWords = maxWords; }
+  /** Agrega un trozo final; devuelve el texto a enviar ya, o null si conviene esperar. */
+  add(text) {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    this.buf = this.buf ? this.buf + ' ' + t : t;
+    if (/[.?!…]["»”]?$/.test(this.buf) || this.buf.split(/\s+/).length >= this.maxWords) return this.flush();
+    return null;
+  }
+  /** Devuelve lo acumulado (o null si no hay nada) y lo vacía. */
+  flush() { const t = this.buf; this.buf = ''; return t || null; }
+  get pending() { return this.buf; }
+}
+
+if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, deepgramUrl, DEEPGRAM_PARAMS };

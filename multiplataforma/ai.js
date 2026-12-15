@@ -65,7 +65,8 @@ Rules:
 - Translate what they said into natural spoken English, first person, same meaning and tone. Do not add facts, opinions or greetings that were not said.
 - Keep it short and clear: spoken style, short sentences. Keep technical terms, product names and numbers exactly (C#, .NET, Keycloak, AWS, SQL Server...).
 - The Spanish comes from speech recognition and may have errors or cut words: fix obvious recognition mistakes using the context.
-- If it is only a filler, noise or an unfinished fragment with no meaning ("eh", "este...", "o sea"), reply with exactly: SKIP
+- If it is only a filler or noise with no content ("eh", "este...", "o sea", "mmm"), reply with exactly: SKIP
+- If it is an unfinished sentence that still carries content, translate what is there; never drop content.
 - If it is already English, return it cleaned up.
 Reply with the English text only, nothing else.`;
 

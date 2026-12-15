@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { TranscriptState, deepgramUrl } = require('../renderer/transcript.js');
+const { TranscriptState, SentenceJoiner, deepgramUrl } = require('../renderer/transcript.js');
 
 const res = (text, is_final, speech_final = false) => ({ type: 'Results', is_final, speech_final, channel: { alternatives: [{ transcript: text }] } });
 
@@ -162,4 +162,19 @@ test('resumen y corrección contra una API simulada', async () => {
   const fb = await ai.feedback(cfg, 'Experience?', 'I have 13 years.', 'i have tirtin years');
   assert.deepStrictEqual(fb, { score: 72, es: 'Bien. Repite "experience": ex-PI-rien-s.', better: 'I have thirteen years of experience.' });
   server.close();
+});
+
+test('mi voz: junta trozos cortados hasta tener la frase completa', () => {
+  const j = new SentenceJoiner(12);
+  assert.strictEqual(j.add('Trabajé cinco años con'), null);
+  assert.strictEqual(j.pending, 'Trabajé cinco años con');
+  assert.strictEqual(j.add('.NET y AWS.'), 'Trabajé cinco años con .NET y AWS.');
+  assert.strictEqual(j.pending, '');
+  assert.strictEqual(j.add('¿Me escuchan bien?'), '¿Me escuchan bien?');
+  assert.strictEqual(j.add('   '), null);
+  assert.strictEqual(j.add('uno dos tres cuatro cinco seis'), null);
+  assert.strictEqual(j.add('siete ocho nueve diez once doce'), 'uno dos tres cuatro cinco seis siete ocho nueve diez once doce');
+  assert.strictEqual(j.add('y luego migramos la base'), null);
+  assert.strictEqual(j.flush(), 'y luego migramos la base');
+  assert.strictEqual(j.flush(), null);
 });

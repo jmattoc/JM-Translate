@@ -3,7 +3,7 @@
 // → se reproduce en un micrófono virtual (BlackHole 2ch en Mac, CABLE Input en Windows),
 //   que eliges como micrófono en Meet, Teams, Zoom o WhatsApp.
 
-const voice = { on: false, stream: null, ctx: null, queue: Promise.resolve(), playing: 0, said: [], cloneRec: null, cloneTimer: null };
+const voice = { joiner: new SentenceJoiner(), joinTimer: null, on: false, stream: null, ctx: null, queue: Promise.resolve(), playing: 0, said: [], cloneRec: null, cloneTimer: null };
 
 const CLONE_TEXT = `Lee esto con calma, con tu voz normal, como si hablaras en una reunión (un minuto):
 
@@ -57,10 +57,23 @@ async function playVoice(arrayBuffer) {
 }
 
 function onVoiceMessage(m) {
-  if (!voice.on || m.type !== 'Results') return;
+  if (!voice.on) return;
+  if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
+  if (m.type !== 'Results') return;
   const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
   if (!text) return;
-  if (!m.is_final) { $('voiceInterim').textContent = '🎤 ' + text; return; }
+  if (!m.is_final) { $('voiceInterim').textContent = '🎤 ' + (voice.joiner.pending ? voice.joiner.pending + ' ' : '') + text; return; }
+  clearTimeout(voice.joinTimer);
+  const ready = voice.joiner.add(text);
+  if (ready) return sendVoice(ready);
+  // Frase sin terminar: espera un poco por si sigues; si no, se envía igual.
+  $('voiceInterim').textContent = '🎤 ' + voice.joiner.pending + ' …';
+  voice.joinTimer = setTimeout(() => sendVoice(voice.joiner.flush()), 1200);
+}
+
+function sendVoice(text) {
+  clearTimeout(voice.joinTimer);
+  if (!text || !voice.on) return;
   $('voiceInterim').textContent = '';
   const t0 = Date.now();
   const line = addVoiceLine(text, '', 0);
@@ -110,6 +123,8 @@ async function startVoice() {
 }
 
 async function stopVoice() {
+  clearTimeout(voice.joinTimer);
+  voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
   window.jmc.voiceStop();
   if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
@@ -196,7 +211,7 @@ async function toggleClone() {
   $('cloneBtn').textContent = '🎙 Clonar mi voz';
   $('cloneText').classList.add('hidden');
   const buf = await rec.stop();
-  if (buf.byteLength < 16000 * 2 * 30) { $('cloneInfo').textContent = 'Muy corto: graba al menos un minuto.'; return; }
+  if (buf.byteLength < 16000 * 2 * 55) { $('cloneInfo').textContent = 'Muy corto: graba al menos un minuto para que la voz se parezca a la tuya.'; return; }
   $('cloneInfo').textContent = 'Subiendo tu voz a ElevenLabs…';
   try {
     await window.jmc.voiceClone(buf);
