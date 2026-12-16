@@ -26,7 +26,7 @@ const TRANSLATE_SYSTEM = `Translate what the other person said so the user sees 
 - If it is in English, translate it to natural Latin American Spanish.
 - If it is in Spanish, translate it to natural spoken English (so the user also learns how to say it).
 Keep technical terms that developers say in English as they are (.NET, Kubernetes, CI/CD, pipeline, deploy, backlog, sprint, stakeholders, etc.).
-Reply ONLY with the translation, nothing else.`;
+Reply ONLY with the translation, nothing else. The user message says the target language: always translate, never return the original unchanged.`;
 
 const PREP_RULES = `You prepare a Spanish-speaking candidate (basic spoken English) for a job interview in English.
 Using the TARGET JOB and the candidate PROFILE, write the 30 questions this interviewer is most likely to ask (mix: introduction, experience, leadership, architecture/technical for this stack, behavioral/STAR, salary/availability, questions for them).
@@ -99,8 +99,18 @@ function buildCopilotRequest(question, context, profile, model, job) {
   return { model, max_tokens: 700, system: systemBlocks(COPILOT_RULES, profile, job), messages: [{ role: 'user', content: user }] };
 }
 
+// ¿Español o inglés? Cuenta palabras frecuentes de cada idioma (rápido, sin llamar a la IA).
+const ES_HINT = new Set('el la los las de del que y en un una es por con para no se lo le mi tu yo como pero mas muy este esta eso hay estamos tengo usted ustedes buenos buenas gracias'.split(' '));
+const EN_HINT = new Set('the you your what how why when where is are was were have has do does did can could would should will we they this that with for about and of to in on it my me be tell me through'.split(' '));
+function looksSpanish(text) {
+  const w = (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-zñ]+/g) || [];
+  const es = w.filter(x => ES_HINT.has(x)).length, en = w.filter(x => EN_HINT.has(x)).length;
+  return es > en;
+}
+
 function buildTranslateRequest(text, model) {
-  return { model, max_tokens: 300, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: text }] };
+  const target = looksSpanish(text) ? 'English' : 'Latin American Spanish';
+  return { model, max_tokens: 300, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
 }
 
 function buildVoiceRequest(spanish, context, model) {
@@ -281,4 +291,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest, GLOSSARY };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest, GLOSSARY, looksSpanish };
