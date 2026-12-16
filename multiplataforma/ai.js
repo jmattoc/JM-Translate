@@ -247,6 +247,36 @@ async function speakAs(cfg, spanish, context) {
   return { en: /^SKIP\b/.test(clean) ? '' : clean.replace(/^["“]|["”]$/g, ''), ms: Date.now() - t0 };
 }
 
+/** Igual que speakAs, pero entrega el inglés frase por frase mientras la IA lo escribe.
+ *  onSentence(texto) se llama con cada frase lista. Devuelve { en, ms, skip }. */
+async function speakAsStream(cfg, spanish, context, onSentence) {
+  const t0 = Date.now();
+  let sent = 0;        // caracteres ya entregados
+  let skip = false;
+  const take = (text, final) => {
+    if (skip) return;
+    const rest = text.slice(sent);
+    if (sent === 0 && /^\s*["“]?SKIP\b/.test(text)) { skip = true; return; }
+    if (sent === 0 && !final && text.trim().length < 5) return; // aún no se sabe si es SKIP
+    const re = /[^.!?\n]*?[A-Za-z][^.!?\n]*?(?:[.!?]+["”]?(?=\s)|\n)/g;
+    let m, upto = 0;
+    while ((m = re.exec(rest))) {
+      const end = m.index + m[0].length;
+      const piece = rest.slice(upto, end);
+      if (piece.trim().split(/\s+/).length < 3) continue; // muy corta ("Sure."): se junta con la siguiente
+      upto = end;
+      const c = cleanVoice(piece);
+      if (c) onSentence(c);
+    }
+    sent += upto;
+    if (final && cleanVoice(text.slice(sent))) { onSentence(cleanVoice(text.slice(sent))); sent = text.length; }
+  };
+  const full = await streamClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model), t => take(t, false), 10000);
+  take(full, true);
+  return { en: skip ? '' : cleanVoice(full.replace(/\n+/g, ' ')), ms: Date.now() - t0, skip };
+}
+const cleanVoice = t => String(t || '').trim().replace(/^["“]|["”]$/g, '').trim();
+
 /** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */
 async function summarize(cfg, session) {
   const heard = (session.heard || []).slice(-200).map(h => `- ${h}`).join('\n') || '(nothing)';
@@ -293,4 +323,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest, GLOSSARY, looksSpanish };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, buildVoiceRequest, GLOSSARY, looksSpanish };

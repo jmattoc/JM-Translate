@@ -73,6 +73,35 @@ async function synthesize(cfg, text) {
   return await res.arrayBuffer();
 }
 
+/** Igual que synthesize, pero entrega el MP3 por pedazos a medida que se genera (empieza a sonar antes).
+ *  onChunk(Uint8Array). Devuelve el MP3 completo. */
+async function synthesizeStream(cfg, text, onChunk) {
+  const provider = cfg.ttsProvider || 'elevenlabs';
+  let req;
+  if (provider === 'openai') {
+    if (!cfg.openaiKey) throw new Error('Falta la clave de OpenAI (Ajustes → Mi voz en inglés).');
+    req = buildOpenAiRequest(cfg, text);
+  } else {
+    if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs (Ajustes → Mi voz en inglés).');
+    req = buildElevenRequest(cfg, text);
+    req.url = req.url.replace('/v1/text-to-speech/' + encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE), '$&/stream');
+  }
+  const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) {
+    if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
+      return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk);
+    }
+    throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
+  }
+  const parts = [];
+  for await (const chunk of res.body) {
+    const u = new Uint8Array(chunk);
+    parts.push(u);
+    onChunk(u);
+  }
+  return Buffer.concat(parts.map(p => Buffer.from(p)));
+}
+
 /** Clona tu voz en ElevenLabs a partir de una grabación (WAV). Devuelve el voice_id. */
 async function cloneVoice(cfg, wav) {
   if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs.');
@@ -129,4 +158,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { PRO_MODELS, synthesize, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

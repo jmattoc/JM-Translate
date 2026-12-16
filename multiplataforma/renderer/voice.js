@@ -109,9 +109,115 @@ async function playVoice(arrayBuffer) {
   } finally {
     voice.playing--;
     URL.revokeObjectURL(url);
-    // Si ya no queda nada por sonar, un tono suave en tus audífonos: ya puedes seguir hablando.
-    if (cfg.voiceTone !== false) setTimeout(() => { if (!voice.playing && voice.on) playDoneTone(); }, 250);
+    afterPlayback();
   }
+}
+
+// Si ya no queda nada por sonar, un tono suave en tus audífonos: ya puedes seguir hablando.
+function afterPlayback() {
+  if (cfg.voiceTone !== false) setTimeout(() => { if (!voice.playing && voice.on) playDoneTone(); }, 250);
+}
+
+// ── Voz en streaming: suena mientras ElevenLabs todavía la genera, y la IA la entrega frase por frase ──
+const streamJobs = new Map();
+let streamSeq = 0;
+const canStream = () => cfg.voiceStream !== false && typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/mpeg');
+
+function onVoiceStream(ch, d) {
+  const job = streamJobs.get(d.id);
+  if (!job) return;
+  if (ch === 'voice:seg') { job.segs[d.seg] = { en: d.en, chunks: [], ended: false, error: null, subs: new Set() }; job.notify(); return; }
+  const seg = job.segs[d.seg];
+  if (!seg) return;
+  if (ch === 'voice:segAudio') { const u = new Uint8Array(d.buf); seg.chunks.push(u); seg.subs.forEach(f => f(u)); }
+  else { seg.ended = true; seg.error = d.error || null; seg.subs.forEach(f => f(null)); }
+}
+
+async function waitSeg(job, i) {
+  for (;;) {
+    if (job.segs[i]) return job.segs[i];
+    if (job.finished) return null;
+    await new Promise(r => job.waiters.push(r));
+  }
+}
+
+/** Un reproductor que empieza a sonar con los primeros pedazos del MP3. */
+function msePlayer(sink) {
+  const ms = new MediaSource();
+  const url = URL.createObjectURL(ms);
+  const a = new Audio(url);
+  const sinkReady = sink ? a.setSinkId(sink).catch(err => window.jmc.log('MIVOZ salida ERROR ' + err.message)) : Promise.resolve();
+  const q = [];
+  let sb = null, ended = false, started = false, got = false, finish;
+  const done = new Promise(res => { finish = res; });
+  a.onended = a.onerror = () => finish();
+  const start = () => { if (started) return; started = true; sinkReady.then(() => a.play().catch(() => finish())); };
+  const pump = () => {
+    if (!sb || sb.updating) return;
+    if (q.length) { try { sb.appendBuffer(q.shift()); } catch (err) { window.jmc.log('MIVOZ mse ' + err.message); finish(); } return; }
+    if (ended && ms.readyState === 'open') { try { ms.endOfStream(); } catch { /* ya cerrado */ } if (!got) finish(); else start(); }
+  };
+  ms.addEventListener('sourceopen', () => {
+    try { sb = ms.addSourceBuffer('audio/mpeg'); } catch (err) { window.jmc.log('MIVOZ mse ' + err.message); finish(); return; }
+    sb.addEventListener('updateend', () => { if (sb.buffered.length && sb.buffered.end(0) > 0.25) start(); pump(); });
+    pump();
+  }, { once: true });
+  setTimeout(() => finish(), 60000); // por si algo se traba, nunca bloquear la cola
+  return { url, done, push(u) { got = true; q.push(u); pump(); }, end() { ended = true; pump(); } };
+}
+
+async function playSeg(seg) {
+  const players = [msePlayer(cfg.voiceOutput)];
+  if (cfg.voiceMonitor && cfg.voiceOutput) players.push(msePlayer('')); // copia por tus audífonos
+  const feed = u => players.forEach(p => (u ? p.push(u) : p.end()));
+  seg.chunks.forEach(u => players.forEach(p => p.push(u)));
+  if (seg.ended) players.forEach(p => p.end()); else seg.subs.add(feed);
+  voice.playing++;
+  try {
+    await Promise.all(players.map(p => p.done));
+  } finally {
+    voice.playing--;
+    seg.subs.delete(feed);
+    players.forEach(p => URL.revokeObjectURL(p.url));
+  }
+  if (seg.chunks.length) {
+    const all = new Uint8Array(seg.chunks.reduce((n, c) => n + c.length, 0));
+    let o = 0; seg.chunks.forEach(c => { all.set(c, o); o += c.length; });
+    recordVoiceAudio(all.buffer);
+  }
+}
+
+function sendVoiceStream(text, line, t0, context) {
+  const id = ++streamSeq;
+  const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
+  streamJobs.set(id, job);
+  window.jmc.voiceSpeakStream(id, text, context).catch(err => ({ error: err.message }))
+    .then(r => { job.result = r; job.finished = true; job.notify(); });
+  voice.queue = voice.queue.then(async () => {
+    let en = '', echo = false, firstPlay = 0;
+    for (let i = 0; ; i++) {
+      const seg = await waitSeg(job, i);
+      if (!seg) break;
+      if (i === 0 && isEcho(text)) echo = true;
+      if (echo) continue;
+      en = (en + ' ' + seg.en).trim();
+      line.set(en, Date.now() - t0);
+      voice.saidAt.push({ t: Date.now(), en: seg.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
+      if (!voice.on) continue;
+      if (!firstPlay) firstPlay = Date.now() - t0;
+      await playSeg(seg);
+      if (seg.error) window.jmc.log('MIVOZ voz error ' + seg.error);
+    }
+    while (!job.finished) await new Promise(r => job.waiters.push(r));
+    streamJobs.delete(id);
+    const r = job.result || {};
+    if (echo) { line.remove(); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
+    if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (!en) { line.remove(); return; }
+    voice.said.push(en);
+    window.jmc.log(`MIVOZ [${text}] => ${en} (ia ${r.msAi} ms, empieza a sonar ${firstPlay} ms, frases ${r.segs}, total ${Date.now() - t0} ms)`);
+    afterPlayback();
+  });
 }
 
 // Tono corto y bajito (dos notas) solo por tu salida normal: no va al micrófono virtual, la reunión no lo escucha.
@@ -200,6 +306,7 @@ function sendVoice(text) {
   const t0 = Date.now();
   const line = addVoiceLine(text, '', 0);
   const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
+  if (canStream()) return sendVoiceStream(text, line, t0, context);
   // La traducción y la voz se piden en seguida; se reproducen en orden.
   const job = window.jmc.voiceSpeak(text, context).catch(err => ({ error: err.message }));
   voice.queue = voice.queue.then(async () => {
@@ -348,6 +455,7 @@ async function loadVoiceSettings() {
   $('voiceAutoMic').checked = cfg.voiceAutoMic !== false;
   $('voiceTone').checked = cfg.voiceTone !== false;
   $('voicePTT').checked = cfg.voicePTT !== false;
+  $('voiceStream').checked = cfg.voiceStream !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -382,6 +490,7 @@ async function saveVoiceSettings() {
     voiceAutoMic: $('voiceAutoMic').checked,
     voiceTone: $('voiceTone').checked,
     voicePTT: $('voicePTT').checked,
+    voiceStream: $('voiceStream').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();
@@ -432,6 +541,7 @@ function initVoice() {
   $('voiceBtn').onclick = toggleVoice;
   window.jmc.onVoiceHotkey(toggleVoice);
   window.jmc.onPttHotkey(togglePtt);
+  window.jmc.onVoiceStream(onVoiceStream);
   $('pttBtn').addEventListener('click', togglePtt);
   window.jmc.onVoice(onVoiceMessage);
   $('settingsBtn').addEventListener('click', () => loadVoiceSettings());

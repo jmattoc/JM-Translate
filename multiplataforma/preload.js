@@ -31,6 +31,8 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceSysMic: (on, hint) => ipcRenderer.invoke('voice:sysmic', on, hint),
   onVoice: cb => ipcRenderer.on('voice:message', (_e, m) => cb(m)),
   voiceSpeak: (spanish, context) => ipcRenderer.invoke('voice:speak', spanish, context),
+  voiceSpeakStream: (id, spanish, context) => ipcRenderer.invoke('voice:speakStream', id, spanish, context),
+  onVoiceStream: cb => ['voice:seg', 'voice:segAudio', 'voice:segEnd'].forEach(ch => ipcRenderer.on(ch, (_e, d) => cb(ch, d))),
   voiceTts: text => ipcRenderer.invoke('voice:tts', text),
   voiceClone: buf => ipcRenderer.invoke('voice:clone', buf),
   voiceSaveRec: buf => ipcRenderer.invoke('voice:saveRec', buf),

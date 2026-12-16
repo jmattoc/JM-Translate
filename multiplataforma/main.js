@@ -33,6 +33,7 @@ const DEFAULTS = {
   openaiVoice: 'onyx',
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
+  voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
   voicePTT: true,            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
@@ -244,6 +245,30 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     const audio = await tts.synthesize(cfg, r.en);
     return { en: r.en, audio, msAi: r.ms, msTts: Date.now() - t0 };
+  });
+  // Versión rápida: la IA escribe el inglés frase por frase, y cada frase se convierte en voz por pedazos
+  // apenas está lista. La página recibe: voice:seg {id, seg, en} · voice:segAudio {id, seg, buf} · voice:segEnd {id, seg, error?}
+  ipcMain.handle('voice:speakStream', async (e, id, spanish, context) => {
+    const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
+    await ensureClonedVoice();
+    const t0 = Date.now();
+    let seg = 0, firstAudio = 0;
+    const jobs = [];
+    try {
+      const r = await ai.speakAsStream(cfg, spanish, context, en => {
+        const n = seg++;
+        send('voice:seg', { seg: n, en });
+        jobs.push(tts.synthesizeStream(cfg, en, u => {
+          if (!firstAudio) firstAudio = Date.now() - t0;
+          send('voice:segAudio', { seg: n, buf: u });
+        }).then(() => send('voice:segEnd', { seg: n }), err => send('voice:segEnd', { seg: n, error: err.message })));
+      });
+      await Promise.all(jobs);
+      return { en: r.en, msAi: r.ms, msFirstAudio: firstAudio, segs: seg };
+    } catch (err) {
+      await Promise.all(jobs);
+      return { error: err.message, segs: seg };
+    }
   });
   // La voz clonada vive en tu cuenta de ElevenLabs: en otra computadora basta pegar la clave y se encuentra sola.
   // Si aparece tu voz profesional (cuando ElevenLabs termina de entrenarla), se cambia sola a esa.
