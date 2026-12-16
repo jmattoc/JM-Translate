@@ -104,3 +104,5 @@ body.voice-mode .voice { border: none; padding: 4px 10px; font-size: 13px; }
 body.voice-mode #sayBtn, body.voice-mode #answerNowBtn, body.voice-mode #prepOpenBtn,
 body.voice-mode #emergency, body.voice-mode #askForm { display: none !important; }
 .vstate .info { cursor: help; opacity: .7; }
+
+#screenBtn.on { background: #2e6b46; color: #fff; }

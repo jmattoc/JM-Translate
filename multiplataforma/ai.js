@@ -96,10 +96,15 @@ function systemBlocks(rules, profile, job) {
   return [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
 }
 
-function buildCopilotRequest(question, context, profile, model, job) {
+function buildCopilotRequest(question, context, profile, model, job, screenJpeg) {
   const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
   const user = (recent ? `Earlier in the interview they said:\n${recent}\n\n` : '') + `Interviewer now: ${question}`;
-  return { model, max_tokens: 700, system: systemBlocks(COPILOT_RULES, profile, job), messages: [{ role: 'user', content: user }] };
+  // «Ver pantalla»: lo que se está compartiendo (Jira, un diagrama, un error) para que la sugerencia sea concreta.
+  const content = screenJpeg
+    ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenJpeg } },
+      { type: 'text', text: 'The image is what is on screen right now in the meeting (a shared screen, ticket, diagram or code). Use it only if it helps answer; refer to concrete details from it.\n\n' + user }]
+    : user;
+  return { model, max_tokens: 700, system: systemBlocks(COPILOT_RULES, profile, job), messages: [{ role: 'user', content }] };
 }
 
 // ¿Español o inglés? Cuenta palabras frecuentes de cada idioma (rápido, sin llamar a la IA).
@@ -200,10 +205,10 @@ async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
   return text;
 }
 
-async function copilot(cfg, question, context, onPartial) {
+async function copilot(cfg, question, context, onPartial, screenJpeg) {
   const t0 = Date.now();
   let firstMs = 0;
-  const body = buildCopilotRequest(question, context, cfg.profile, cfg.model, cfg.job);
+  const body = buildCopilotRequest(question, context, cfg.profile, cfg.model, cfg.job, screenJpeg);
   const text = await streamClaude(cfg.anthropicKey, body, partial => {
     if (!firstMs) firstMs = Date.now() - t0;
     if (onPartial) onPartial(parseCopilotReply(partial));

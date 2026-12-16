@@ -372,3 +372,24 @@ window.addEventListener('DOMContentLoaded', async () => {
   if (!cfg.anthropicKey) setStatus('Primero abre ⚙ Ajustes y pega tu clave de Anthropic.');
   else if (cfg.autoStart) start(); // escucha sola al abrir: WhatsApp, Meet, Teams, Zoom, películas… todo lo que suene
 });
+
+// ── 📷 Ver pantalla ──
+let screenTimer = null;
+async function captureScreenNow() {
+  const b = document.getElementById('screenBtn');
+  b.textContent = '📷…';
+  const r = await window.jmc.captureScreen();
+  if (!r.ok) { b.textContent = '📷'; b.title = 'No pude ver la pantalla: ' + r.error; return; }
+  b.classList.add('on');
+  let left = 180;
+  clearInterval(screenTimer);
+  const tick = () => { b.textContent = `📷 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (--left < 0) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = '📷'; } };
+  tick();
+  screenTimer = setInterval(tick, 1000);
+}
+document.getElementById('screenBtn').addEventListener('click', () => {
+  const b = document.getElementById('screenBtn');
+  if (b.classList.contains('on')) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = '📷'; window.jmc.clearScreen(); return; }
+  captureScreenNow();
+});
+window.jmc.onScreenHotkey(captureScreenNow);

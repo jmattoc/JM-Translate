@@ -310,8 +310,21 @@ app.whenReady().then(() => {
   if (cfg.phone) applyPhone();
 
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
+  // «📷 Ver pantalla»: una foto de la pantalla (JM Copilot no sale en ella) que el copiloto usa por 3 minutos.
+  let screenShot = null;
+  async function captureScreen() {
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1568, height: 980 } });
+    if (!sources.length) throw new Error('Sin permiso de grabación de pantalla.');
+    const jpg = sources[0].thumbnail.toJPEG(70);
+    screenShot = { b64: jpg.toString('base64'), at: Date.now() };
+    logLine(`PANTALLA capturada (${Math.round(jpg.length / 1024)} KB)`);
+    return { ok: true, kb: Math.round(jpg.length / 1024) };
+  }
+  const freshScreen = () => (screenShot && Date.now() - screenShot.at < 3 * 60 * 1000 ? screenShot.b64 : null);
+  ipcMain.handle('screen:capture', () => captureScreen().catch(err => ({ ok: false, error: err.message })));
+  ipcMain.handle('screen:clear', () => { screenShot = null; return true; });
   ipcMain.handle('ai:copilot', (e, id, question, context) =>
-    ai.copilot(cfg, question, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }));
+    ai.copilot(cfg, question, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }, freshScreen()));
   ipcMain.handle('ai:prepare', async () => {
     const prep = await ai.prepare(cfg);
     cfg = { ...cfg, prep };
@@ -328,6 +341,7 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+L', () => { if (win) win.webContents.send('hotkey:say'); });
   globalShortcut.register('CommandOrControl+Alt+V', () => { if (win) win.webContents.send('hotkey:voice'); });
   globalShortcut.register('CommandOrControl+Alt+B', () => { if (win) win.webContents.send('hotkey:ptt'); });
+  globalShortcut.register('CommandOrControl+Alt+S', () => { if (win) win.webContents.send('hotkey:screen'); });
   globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;
