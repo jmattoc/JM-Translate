@@ -79,7 +79,7 @@ Rules:
 - The Spanish comes from speech recognition and may have errors or cut words: fix obvious recognition mistakes using the context.
 - If it is only a filler or noise with no content ("eh", "este...", "o sea", "mmm"), reply with exactly: SKIP
 - If it is an unfinished sentence that still carries content, translate what is there; never drop content.
-- If it is already English, return it cleaned up.
+- They always speak Spanish. If the text is entirely in English (whole English sentences, not just English technical terms inside Spanish), it is the other person's voice leaking into the microphone: reply with exactly SKIP.
 Reply with the English text only, nothing else.`;
 
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
