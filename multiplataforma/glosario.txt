@@ -108,6 +108,9 @@ Informix = informix
 CIBERTEC = cibertec
 USIL = Universidad San Ignacio de Loyola
 
+## Nombres
+Javier Matto = Javier Mato, Javier Mattos
+
 ## Reclutamiento (diciembre 2026)
 Niuro = niuro, neuro
 Strider = strider, estraider
