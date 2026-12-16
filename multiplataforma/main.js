@@ -32,6 +32,7 @@ const DEFAULTS = {
   openaiVoice: 'onyx',
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
+  voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
 };
 
@@ -184,6 +185,14 @@ app.whenReady().then(() => {
     return { md, file };
   });
   ipcMain.handle('file:show', (_e, file) => shell.showItemInFolder(file));
+  // Grabación de práctica: lo que te dijeron + tu voz en inglés, en un WAV en «Documentos/JM Copilot/».
+  ipcMain.handle('voice:saveRec', (_e, buf) => {
+    const dir = path.join(app.getPath('documents'), 'JM Copilot');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `Conversación ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', 'h')}.wav`);
+    fs.writeFileSync(file, tts.pcmToWav(new Int16Array(buf)));
+    return file;
+  });
 
   // ── «Mi voz en inglés»: otro motor de voz a texto, solo para tu micrófono ──
   let voiceWorker = null;

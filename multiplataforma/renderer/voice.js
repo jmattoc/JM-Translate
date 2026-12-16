@@ -39,8 +39,49 @@ function addVoiceLine(es, en, ms) {
   };
 }
 
+// ── Grabación de práctica: mezcla lo que suena en la computadora (el otro) con tu voz en inglés ──
+async function startRecording() {
+  if (!cfg.voiceRecord || voice.rec) return;
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  await ctx.audioWorklet.addModule('pcm-worklet.js');
+  const mix = ctx.createGain();
+  const node = new AudioWorkletNode(ctx, 'pcm-worklet');
+  mix.connect(node);
+  const chunks = [];
+  node.port.onmessage = e => chunks.push(new Int16Array(e.data));
+  if (typeof session !== 'undefined' && session && session.stream) ctx.createMediaStreamSource(session.stream).connect(mix);
+  voice.rec = { ctx, mix, node, chunks, t0: Date.now() };
+  window.jmc.log('MIVOZ grabación iniciada' + (session && session.stream ? '' : ' (sin audio de la computadora: pulsa Iniciar primero)'));
+}
+async function stopRecording() {
+  const rec = voice.rec;
+  if (!rec) return;
+  voice.rec = null;
+  await new Promise(r => setTimeout(r, 300));
+  rec.ctx.close().catch(() => {});
+  const total = rec.chunks.reduce((n, c) => n + c.length, 0);
+  if (!total) return;
+  const all = new Int16Array(total);
+  let off = 0;
+  for (const c of rec.chunks) { all.set(c, off); off += c.length; }
+  const file = await window.jmc.voiceSaveRec(all.buffer);
+  window.jmc.log('MIVOZ grabación guardada ' + file);
+  voiceUi('💾 Conversación guardada en Documentos/JM Copilot: ' + file.split(/[\\/]/).pop());
+}
+function recordVoiceAudio(arrayBuffer) {
+  const rec = voice.rec;
+  if (!rec) return;
+  rec.ctx.decodeAudioData(arrayBuffer.slice(0)).then(buf => {
+    const src = rec.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(rec.mix);
+    src.start();
+  }).catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
+}
+
 /** Reproduce el MP3 en el micrófono virtual y, si quieres, también en tus audífonos. */
 async function playVoice(arrayBuffer) {
+  recordVoiceAudio(arrayBuffer);
   const url = URL.createObjectURL(new Blob([arrayBuffer], { type: 'audio/mpeg' }));
   const players = [];
   const out = new Audio(url);
@@ -160,18 +201,25 @@ async function startVoice() {
     window.jmc.voiceAudio(e.data);
   };
   voice.on = true;
+  startRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
   window.voiceActive = true;
   document.body.classList.add('voice-mode');
   $('voiceBtn').textContent = '⏹ Mi voz';
   $('voiceBtn').classList.add('rec');
   const where = cfg.voiceOutput ? 'en el micrófono virtual' : 'por tus parlantes (elige el micrófono virtual en Ajustes)';
-  voiceUi(`🟢 Habla en español: sale en inglés ${where}. En la reunión elige como micrófono «${window.jmc.platform === 'darwin' ? 'BlackHole 2ch' : 'CABLE Output'}».`, 'live');
+  let outName = window.jmc.platform === 'darwin' ? 'BlackHole 2ch' : 'CABLE Output';
+  try {
+    const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === cfg.voiceOutput);
+    if (d && d.label) { voice.outLabel = d.label; outName = /cable input/i.test(d.label) ? 'CABLE Output' : d.label.replace(/\s*\(.*\)$/, ''); }
+  } catch { /* sin nombres */ }
+  voiceUi(`🟢 Habla en español: sale en inglés ${where}. En la reunión elige como micrófono «${outName}».${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
 }
 
 async function stopVoice() {
   clearTimeout(voice.joinTimer);
   voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
+  stopRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
   window.voiceActive = false;
   document.body.classList.remove('voice-mode');
   window.jmc.voiceStop();
@@ -194,6 +242,7 @@ async function loadVoiceSettings() {
   $('openaiKey').value = cfg.openaiKey || '';
   $('openaiVoice').value = cfg.openaiVoice || 'onyx';
   $('voiceMonitor').checked = cfg.voiceMonitor !== false;
+  $('voiceRecord').checked = !!cfg.voiceRecord;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -224,6 +273,7 @@ async function saveVoiceSettings() {
     openaiVoice: $('openaiVoice').value,
     voiceOutput: $('voiceOutput').value,
     voiceMonitor: $('voiceMonitor').checked,
+    voiceRecord: $('voiceRecord').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();

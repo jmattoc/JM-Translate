@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceSpeak: (spanish, context) => ipcRenderer.invoke('voice:speak', spanish, context),
   voiceTts: text => ipcRenderer.invoke('voice:tts', text),
   voiceClone: buf => ipcRenderer.invoke('voice:clone', buf),
+  voiceSaveRec: buf => ipcRenderer.invoke('voice:saveRec', buf),
   onVoiceHotkey: cb => ipcRenderer.on('hotkey:voice', () => cb()),
   onStt: (onMessage, onError) => {
     ipcRenderer.on('stt:message', (_e, m) => onMessage(m));
