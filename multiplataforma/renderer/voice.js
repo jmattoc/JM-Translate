@@ -44,7 +44,7 @@ async function playVoice(arrayBuffer) {
   const players = [];
   const out = new Audio(url);
   if (cfg.voiceOutput) {
-    try { await out.setSinkId(cfg.voiceOutput); } catch (err) { voiceUi('No encuentro el micrófono virtual elegido (' + err.message + '). Revisa Ajustes.', 'error'); }
+    try { await out.setSinkId(cfg.voiceOutput); window.jmc.log('MIVOZ salida ok ' + (voice.outLabel || cfg.voiceOutput.slice(0, 8))); } catch (err) { window.jmc.log('MIVOZ salida ERROR ' + err.message); voiceUi('No encuentro el micrófono virtual elegido (' + err.message + '). Revisa Ajustes.', 'error'); }
   }
   players.push(out);
   if (cfg.voiceMonitor && cfg.voiceOutput) players.push(new Audio(url)); // copia por la salida normal (tus audífonos)
@@ -77,13 +77,13 @@ window.isOwnVoiceEcho = text => {
   if (!voice.on && !voice.playing) return false;
   const words = echoWords(text);
   if (words.length < 2) return false;
-  const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 20000).flatMap(s => echoWords(s.en)));
+  const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 8000).flatMap(s => echoWords(s.en)));
   return pool.size > 0 && words.filter(w => pool.has(w)).length / words.length >= 0.6;
 };
 function isEcho(text) {
   const mine = echoWords(text);
   if (mine.length < 2) return false;
-  const pool = new Set(heardRecently.filter(h => Date.now() - h.t < 20000).flatMap(h => h.words));
+  const pool = new Set(heardRecently.filter(h => Date.now() - h.t < 6000).flatMap(h => h.words));
   if (!pool.size) return false;
   const hits = mine.filter(w => pool.has(w)).length;
   return hits / mine.length >= 0.6;
@@ -194,6 +194,7 @@ async function loadVoiceSettings() {
     sel.add(new Option(d.label || 'salida ' + d.deviceId.slice(0, 6), d.deviceId));
   });
   if (cfg.voiceOutput && [...sel.options].some(o => o.value === cfg.voiceOutput)) sel.value = cfg.voiceOutput;
+  window.jmc.log('MIVOZ salidas: ' + [...sel.options].map(o => o.text + (o.value === cfg.voiceOutput ? ' [elegida]' : '')).join(' | '));
   else {
     const virtual = [...sel.options].find(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text));
     sel.value = virtual ? virtual.value : '';
