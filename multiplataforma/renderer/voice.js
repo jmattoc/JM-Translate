@@ -19,17 +19,23 @@ function voiceUi(text, cls = '') {
 }
 
 function addVoiceLine(es, en, ms) {
+  // Una sola columna tipo chat: lo que te dicen y lo que dices tú, en orden, lo último abajo.
   const row = document.createElement('div');
-  row.className = 'vline';
-  const a = document.createElement('div'); a.className = 'ves'; a.textContent = '🇪🇸 ' + es;
-  const b = document.createElement('div'); b.className = 'ven'; b.textContent = '🇺🇸 ' + (en || '…');
+  row.className = 'line me';
+  const who = document.createElement('div'); who.className = 'who'; who.textContent = 'Tú';
+  const a = document.createElement('div'); a.className = 'orig'; a.textContent = es;
+  const b = document.createElement('div'); b.className = 'tr'; b.textContent = en || '…';
   const c = document.createElement('span'); c.className = 'vms'; c.textContent = ms ? ` ${(ms / 1000).toFixed(1)} s` : '';
   b.append(c);
-  row.append(a, b);
-  const box = $('voiceLines');
-  box.prepend(row);
-  while (box.children.length > 3) box.lastChild.remove();
-  return { remove() { row.remove(); }, set(enText, total) { b.firstChild.textContent = '🇺🇸 ' + enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; } };
+  row.append(who, a, b);
+  const box = $('lines');
+  box.append(row);
+  while (box.children.length > 60) box.firstChild.remove();
+  box.scrollTop = box.scrollHeight;
+  return {
+    remove() { row.remove(); },
+    set(enText, total) { b.firstChild.textContent = enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; box.scrollTop = box.scrollHeight; },
+  };
 }
 
 /** Reproduce el MP3 en el micrófono virtual y, si quieres, también en tus audífonos. */

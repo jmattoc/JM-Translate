@@ -83,3 +83,16 @@ menu.inline { padding: 0; margin: 4px 0; display: flex; gap: 6px; }
 body.voice-mode #copilotBox { display: none !important; }
 body.voice-mode .voice { font-size: 15px; border: 1px solid #2e6b46; }
 body.voice-mode .ven { font-size: 17px; }
+
+/* Conversación en una sola columna tipo chat */
+.line { padding: 6px 10px; border-radius: 10px; max-width: 92%; }
+.line .who { font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; margin-bottom: 2px; }
+.line.them { align-self: flex-start; background: #1f2630; }
+.line.them .who { color: #7fb3ff; }
+.line.them .tr { font-size: 17px; color: #fff; }
+.line.me { align-self: flex-end; background: #17301f; }
+.line.me .who { color: #6fd08c; }
+.line.me .orig { color: #9fb8a6; }
+.line.me .tr { font-size: 15px; color: #d8f5df; }
+#voiceLines { display: none; }
+body.voice-mode .voice { border: none; padding: 4px 10px; font-size: 13px; }

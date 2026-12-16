@@ -202,7 +202,11 @@ function onDeepgram(msg) {
 
 function addLine(original) {
   const line = document.createElement('div');
-  line.className = 'line';
+  line.className = 'line them';
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = 'Ellos';
+  line.append(who);
   const orig = document.createElement('div');
   orig.className = 'orig';
   orig.textContent = original;
