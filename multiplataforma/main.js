@@ -7,6 +7,7 @@ const { modelsReady } = require('./local-stt');
 const { PhoneServer } = require('./phone');
 const tts = require('./tts');
 const sysmic = require('./sysmic');
+const net = require('./net');
 
 const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
 
@@ -203,10 +204,14 @@ app.whenReady().then(() => {
 
   // ── «Mi voz en inglés»: otro motor de voz a texto, solo para tu micrófono ──
   let voiceWorker = null;
+  let warmTimer = null;
   const killVoice = () => { if (voiceWorker) { try { voiceWorker.kill(); } catch { /* ya cerrado */ } voiceWorker = null; } };
   ipcMain.handle('voice:start', e => new Promise(resolve => {
     killVoice();
     ensureClonedVoice();
+    net.warm(cfg); // abre las conexiones mientras carga el motor de voz
+    clearInterval(warmTimer);
+    warmTimer = setInterval(() => { if (voiceWorker) net.warm(cfg); else clearInterval(warmTimer); }, 45000);
     if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz.' });
     const sender = e.sender;
     const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-mi-voz' });

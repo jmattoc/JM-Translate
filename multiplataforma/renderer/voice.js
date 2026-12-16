@@ -142,7 +142,7 @@ async function waitSeg(job, i) {
 }
 
 /** Un reproductor que empieza a sonar con los primeros pedazos del MP3. */
-function msePlayer(sink) {
+function msePlayer(sink, onPlaying) {
   const ms = new MediaSource();
   const url = URL.createObjectURL(ms);
   const a = new Audio(url);
@@ -151,6 +151,7 @@ function msePlayer(sink) {
   let sb = null, ended = false, started = false, got = false, finish;
   const done = new Promise(res => { finish = res; });
   a.onended = a.onerror = () => finish();
+  if (onPlaying) a.addEventListener('playing', onPlaying, { once: true });
   const start = () => { if (started) return; started = true; sinkReady.then(() => a.play().catch(() => finish())); };
   const pump = () => {
     if (!sb || sb.updating) return;
@@ -166,8 +167,8 @@ function msePlayer(sink) {
   return { url, done, push(u) { got = true; q.push(u); pump(); }, end() { ended = true; pump(); } };
 }
 
-async function playSeg(seg) {
-  const players = [msePlayer(cfg.voiceOutput)];
+async function playSeg(seg, onPlaying) {
+  const players = [msePlayer(cfg.voiceOutput, onPlaying)];
   if (cfg.voiceMonitor && cfg.voiceOutput) players.push(msePlayer('')); // copia por tus audífonos
   const feed = u => players.forEach(p => (u ? p.push(u) : p.end()));
   seg.chunks.forEach(u => players.forEach(p => p.push(u)));
@@ -194,7 +195,7 @@ function sendVoiceStream(text, line, t0, context) {
   window.jmc.voiceSpeakStream(id, text, context).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   voice.queue = voice.queue.then(async () => {
-    let en = '', echo = false, firstPlay = 0;
+    let en = '', echo = false, firstPlay = 0, sounded = 0;
     for (let i = 0; ; i++) {
       const seg = await waitSeg(job, i);
       if (!seg) break;
@@ -205,7 +206,7 @@ function sendVoiceStream(text, line, t0, context) {
       voice.saidAt.push({ t: Date.now(), en: seg.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
       if (!voice.on) continue;
       if (!firstPlay) firstPlay = Date.now() - t0;
-      await playSeg(seg);
+      await playSeg(seg, () => { if (!sounded) sounded = Date.now() - t0; });
       if (seg.error) window.jmc.log('MIVOZ voz error ' + seg.error);
     }
     while (!job.finished) await new Promise(r => job.waiters.push(r));
@@ -215,7 +216,7 @@ function sendVoiceStream(text, line, t0, context) {
     if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
     if (!en) { line.remove(); return; }
     voice.said.push(en);
-    window.jmc.log(`MIVOZ [${text}] => ${en} (ia ${r.msAi} ms, empieza a sonar ${firstPlay} ms, frases ${r.segs}, total ${Date.now() - t0} ms)`);
+    window.jmc.log(`MIVOZ [${text}] => ${en} (ia ${r.msAi} ms, primera frase ${firstPlay} ms, SUENA ${sounded} ms, frases ${r.segs}, total ${Date.now() - t0} ms)`);
     afterPlayback();
   });
 }

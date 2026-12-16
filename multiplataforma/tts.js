@@ -1,3 +1,4 @@
+const { fetchKeep } = require('./net');
 // Texto a voz en la nube para «Mi voz en inglés». Corre en el proceso principal: las claves no pasan por la página.
 //   ElevenLabs: voz clonada (la tuya) o una voz de su catálogo; modelo flash, el más rápido.
 //   OpenAI: voces predefinidas, más barato.
@@ -62,7 +63,7 @@ async function synthesize(cfg, text) {
     if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs (Ajustes → Mi voz en inglés).');
     req = buildElevenRequest(cfg, text);
   }
-  const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) });
+  const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(15000) });
   if (!res.ok) {
     // Si la voz profesional falla, se sigue con tu voz instantánea y el modelo rápido: la frase no se pierde.
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
@@ -86,7 +87,7 @@ async function synthesizeStream(cfg, text, onChunk) {
     req = buildElevenRequest(cfg, text);
     req.url = req.url.replace('/v1/text-to-speech/' + encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE), '$&/stream');
   }
-  const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
+  const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
   if (!res.ok) {
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
       return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk);

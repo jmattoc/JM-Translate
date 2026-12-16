@@ -1,3 +1,4 @@
+const { fetchKeep } = require('./net');
 // Llamadas a la API de Claude (Anthropic): traducción de subtítulos, copiloto de respuestas
 // (en streaming, para que el inglés aparezca mientras se escribe) y preparación por oferta.
 // Corre en el proceso principal de Electron: la clave nunca se usa desde la página.
@@ -161,7 +162,7 @@ async function failure(res) {
 }
 
 async function callClaude(apiKey, body, timeoutMs = 15000) {
-  const res = await fetch(API_URL, { method: 'POST', headers: headers(apiKey), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  const res = await fetchKeep(API_URL, { method: 'POST', headers: headers(apiKey), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw await failure(res);
   const data = await res.json();
   return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
@@ -169,7 +170,7 @@ async function callClaude(apiKey, body, timeoutMs = 15000) {
 
 /** Streaming: llama a onText con todo el texto recibido hasta ahora, cada vez que llega un trozo. */
 async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
-  const res = await fetch(API_URL, {
+  const res = await fetchKeep(API_URL, {
     method: 'POST',
     headers: headers(apiKey),
     body: JSON.stringify({ ...body, stream: true }),
