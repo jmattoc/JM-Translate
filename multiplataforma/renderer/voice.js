@@ -56,6 +56,25 @@ async function playVoice(arrayBuffer) {
   }
 }
 
+// ── Filtro de eco: lo que suena en la computadora (el entrevistador, otra llamada, parlantes)
+// también lo capta el micrófono. Si tu micrófono "dice" casi lo mismo que acaba de sonar, no es tu voz: no se traduce.
+const heardRecently = [];
+window.noteSystemAudio = text => {
+  heardRecently.push({ t: Date.now(), words: echoWords(text) });
+  while (heardRecently.length && Date.now() - heardRecently[0].t > 20000) heardRecently.shift();
+};
+function echoWords(text) {
+  return (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
+}
+function isEcho(text) {
+  const mine = echoWords(text);
+  if (mine.length < 2) return false;
+  const pool = new Set(heardRecently.filter(h => Date.now() - h.t < 20000).flatMap(h => h.words));
+  if (!pool.size) return false;
+  const hits = mine.filter(w => pool.has(w)).length;
+  return hits / mine.length >= 0.6;
+}
+
 function onVoiceMessage(m) {
   if (!voice.on) return;
   if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
@@ -82,6 +101,7 @@ function sendVoice(text) {
   const job = window.jmc.voiceSpeak(text, context).catch(err => ({ error: err.message }));
   voice.queue = voice.queue.then(async () => {
     const r = await job;
+    if (isEcho(text)) { line.set('(era el audio de la computadora, no tu voz: no se dijo)'); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
     if (r.error) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
     if (!r.en) { line.set('(nada que decir)'); return; }
     line.set(r.en, Date.now() - t0);
