@@ -59,6 +59,18 @@ PRON: <the English written for a Spanish speaker to read aloud, Spanish spelling
 ES: <what they said, cleaned up, in Spanish>
 HINT: <3-6 words in Spanish: what it is about>`;
 
+// Glosario editable (glosario.txt): términos que deben salir exactos y cómo suele oírlos mal el reconocimiento de voz.
+function loadGlossary() {
+  try {
+    return require('fs').readFileSync(require('path').join(__dirname, 'glosario.txt'), 'utf8')
+      .split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#')).join('\n');
+  } catch { return ''; }
+}
+const GLOSSARY = loadGlossary();
+const GLOSSARY_BLOCK = GLOSSARY
+  ? `\n\nGLOSSARY (left side = exact term to use in English; right side = how speech recognition may mis-hear it in Spanish). Always write the left-side term:\n${GLOSSARY}`
+  : '';
+
 const VOICE_RULES = `You are a live voice interpreter for a Spanish speaker in a work video call held in English.
 They speak Spanish into the microphone; your English text is read aloud right away with a synthetic voice in their name.
 Rules:
@@ -72,7 +84,7 @@ Reply with the English text only, nothing else.`;
 
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
-  const text = rules
+  const text = rules + GLOSSARY_BLOCK
     + '\n\nPROFILE:\n' + (profile && profile.trim() ? profile.trim() : '(no profile yet: answer briefly and generically)')
     + (job && job.trim() ? '\n\nTARGET JOB:\n' + job.trim() : '');
   return [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
@@ -85,13 +97,13 @@ function buildCopilotRequest(question, context, profile, model, job) {
 }
 
 function buildTranslateRequest(text, model) {
-  return { model, max_tokens: 300, system: TRANSLATE_SYSTEM, messages: [{ role: 'user', content: text }] };
+  return { model, max_tokens: 300, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: text }] };
 }
 
 function buildVoiceRequest(spanish, context, model) {
   const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
   const user = (recent ? `Recent conversation (for context only, do not translate):\n${recent}\n\n` : '') + `Translate now: ${spanish}`;
-  return { model, max_tokens: 400, system: [{ type: 'text', text: VOICE_RULES, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
+  return { model, max_tokens: 400, system: [{ type: 'text', text: VOICE_RULES + GLOSSARY_BLOCK, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
 }
 
 function buildPrepRequest(profile, job, model) {
@@ -265,4 +277,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, buildVoiceRequest, GLOSSARY };

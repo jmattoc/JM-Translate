@@ -51,3 +51,9 @@ test('voz: español → inglés → audio (servidores falsos) y SKIP no habla', 
   assert.strictEqual((await ai.speakAs(cfg, 'tengo más de diez años eh', [])).en, '');
   claude.close(); eleven.close();
 });
+
+test('glosario: llega a la traducción de tu voz', () => {
+  const ai = require('../ai');
+  assert.ok(ai.GLOSSARY.includes('Jira = Gira'));
+  assert.match(ai.buildVoiceRequest('hola', [], 'm').system[0].text, /GLOSSARY/);
+});

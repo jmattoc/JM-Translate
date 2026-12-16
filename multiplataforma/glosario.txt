@@ -1,0 +1,115 @@
+# Glosario de Javier para JM Copilot («Mi voz en inglés», subtítulos y copiloto).
+# Una línea por término:  TÉRMINO CORRECTO = formas en que el reconocimiento de voz suele escribirlo mal (opcional)
+# Se puede editar a mano; las líneas con # se ignoran. Se sincroniza con GitHub, así sirve en cualquier computadora.
+
+## Herramientas y nube
+Jira = Gira, Yira, Jirá, Llira
+Grafana = Grafana, grafana, Grafanna
+CloudWatch = Cloud Watch, claud uoch
+Keycloak = Key Cloak, Kiclok, Kicloud, Quicklock
+GitLab = Git Lab, guitlab, gitlap
+GitLab CI/CD = gitlab ci cd, ci cd
+Azure DevOps = Azure Devops, asure devops, ashur
+Azure = Asure, Ashur, Azur
+AWS = A W S, aguas, a doble u ese
+AWS CodeDeploy = code deploy, codedeploy
+AWS Secrets Manager = secrets manager, secret manager
+AWS Lambda = lambda, lamda
+Amazon S3 = S3, ese tres
+Amazon EC2 = EC2, e c dos
+Amazon RDS = RDS
+Amazon SQS = SQS, ese cu ese
+Docker = doker, dóquer
+Kubernetes = kubernetes, cubernetes, k8s
+Terraform = terraform, teraform
+Nginx = engine x, enyinex, nginex
+Kaniko = kaniko, kaniku
+Power BI = power bi, pawer bi, power be i
+SQL Server = sql server, sequel server, esquiuel server
+PostgreSQL = postgres, postgre, posgres
+Oracle = oracle, oracol
+SSIS = s s i s, esis
+Crystal Reports = cristal reports
+Git = git, guit
+Visual Studio = visual estudio
+Claude = Claude, Clod, Clau
+JM Copilot = Game Copilot, ge eme copilot, yei em copilot
+
+## Lenguajes y frameworks
+.NET = punto net, dot net, net, dotnet
+.NET Core = net core, punto net core
+C# = C sharp, si sharp, se sharp, c numeral
+Angular = angular
+React = react, riact
+React Native = react native, riact neitiv
+Xamarin = xamarin, zamarin
+Flutter = fluter, flater
+LINQ = link, linq
+Java = java, yava
+PHP = p h p
+
+## Arquitectura y prácticas
+DDD = d d d
+CQRS = c q r s
+microservices = microservicios
+data mart = data mart, datamart
+star schema = modelo estrella
+single sign-on (SSO) = SSO, inicio de sesión único
+LLM = LLMs, ele ele eme
+machine learning = machine learning, aprendizaje automático
+IaC = infraestructura como código
+CI/CD = integración continua y despliegue continuo, ci cd
+observability = observabilidad
+resilience patterns = patrones de resiliencia
+circuit breaker = circuit braker
+rollback = rolbac, hacer rollback
+legacy = legado, legacy
+
+## Trabajo diario (así se dice en inglés de equipo)
+deploy = deployar, desplegar, hacer el deploy
+deploy to production = pasar a producción, subir a producción, deployar a producción
+release = release, salida a producción
+pull request = PR, pul request
+code review = revisión de código
+pipeline = pipeline, pipe line
+backlog = backlog, baclog
+daily standup = daily, la daily, el daily
+sprint = sprint, esprint
+ticket = ticket, tiket
+incident = incidencia, incidente
+bug = bug, bag
+hotfix = hotfix, jotfix
+on-call = guardia
+QA = QA, cu a
+staging = staging, ambiente de pruebas
+logs = logs, los logs, registros
+dashboard = dashboard, tablero
+stakeholders = stakeholders, interesados
+deadline = fecha límite, deadline
+
+## Empresas y proyectos de su experiencia
+Contasis = contasis, contacis
+SenciYo = senciyo, sencillo
+Cálidda = Calidda, Calida
+Ayesa = ayesa, allesa
+tgestiona = t gestiona, tegestiona, te gestiona
+Telefónica = telefonica
+Softcare = soft care, softker
+NTT DATA = ntt data, ene te te data
+Nuevo Mundo = nuevo mundo
+Software Enterprise Services = SES
+Organización Educativa Trilce = Trilce, trilse
+Maxima Internacional = máxima internacional
+SAP = sap, ese a pe
+BeClever = be clever, biclever
+IVR = i v r
+GDS = Sabre, KIU, Amadeus
+Informix = informix
+CIBERTEC = cibertec
+USIL = Universidad San Ignacio de Loyola
+
+## Reclutamiento (diciembre 2026)
+Niuro = niuro, neuro
+Strider = strider, estraider
+Kopius = kopius, copius
+Casey = keisi, casi

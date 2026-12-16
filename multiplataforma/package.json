@@ -23,6 +23,7 @@
       "local-stt.js",
       "phone.js",
       "tts.js",
+      "glosario.txt",
       "stt-worker.js",
       "renderer/**",
       "models/**"
