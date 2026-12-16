@@ -12,6 +12,7 @@ const CLONE_TEXT = `Lee esto con calma, con tu voz normal, como si hablaras en u
 Luego puedes seguir contando, con tus palabras, qué hiciste esta semana.`;
 
 function voiceUi(text, cls = '') {
+  try { window.jmc.log('MIVOZ ui ' + text); } catch { /* sin registro */ }
   const el = $('voiceBox');
   el.classList.remove('hidden');
   $('voiceState').textContent = text;
@@ -174,7 +175,7 @@ async function stopVoice() {
   voiceUi('En pausa. Pulsa «Mi voz en inglés» (Cmd/Ctrl+Option+V) para seguir.');
 }
 
-const toggleVoice = () => (voice.on ? stopVoice() : startVoice());
+const toggleVoice = () => (voice.on ? stopVoice() : startVoice()).catch(err => { window.jmc.log('MIVOZ fallo ' + (err && err.stack || err)); voiceUi('Error: ' + (err && err.message || err), 'error'); });
 
 // ── Ajustes de la voz ──
 
@@ -194,11 +195,11 @@ async function loadVoiceSettings() {
     sel.add(new Option(d.label || 'salida ' + d.deviceId.slice(0, 6), d.deviceId));
   });
   if (cfg.voiceOutput && [...sel.options].some(o => o.value === cfg.voiceOutput)) sel.value = cfg.voiceOutput;
-  window.jmc.log('MIVOZ salidas: ' + [...sel.options].map(o => o.text + (o.value === cfg.voiceOutput ? ' [elegida]' : '')).join(' | '));
   else {
     const virtual = [...sel.options].find(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text));
     sel.value = virtual ? virtual.value : '';
   }
+  window.jmc.log('MIVOZ salidas: ' + [...sel.options].map(o => o.text + (o.value === sel.value ? ' [elegida]' : '')).join(' | '));
   $('voiceOutputNote').textContent = [...sel.options].some(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text))
     ? 'Elige el micrófono virtual. En la reunión pon como micrófono ' + (window.jmc.platform === 'darwin' ? '«BlackHole 2ch».' : '«CABLE Output».')
     : (window.jmc.platform === 'darwin'
@@ -271,3 +272,7 @@ function initVoice() {
 }
 
 window.addEventListener('DOMContentLoaded', initVoice);
+
+// Cualquier error de la página queda en el registro (logs/session.log) para poder diagnosticar.
+window.addEventListener('error', e => { try { window.jmc.log('ERROR pagina ' + e.message + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno); } catch { /* */ } });
+window.addEventListener('unhandledrejection', e => { try { window.jmc.log('ERROR promesa ' + (e.reason && e.reason.message || e.reason)); } catch { /* */ } });
