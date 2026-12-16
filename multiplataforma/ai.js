@@ -82,7 +82,7 @@ Rules:
 - If it is only a filler or noise with no content ("eh", "este...", "o sea", "mmm"), reply with exactly: SKIP
 - If it is an unfinished sentence that still carries content, translate what is there; never drop content.
 - They always speak Spanish. If the text is entirely in English (whole English sentences, not just English technical terms inside Spanish), it is the other person's voice leaking into the microphone: reply with exactly SKIP.
-Reply with the English text only, nothing else.`;
+Reply with the English text only, nothing else: never explain, never comment on the glossary or on recognition errors.`;
 
 /** System prompt as blocks: the long, stable part (rules + profile + job) is cached so repeated questions answer faster. */
 function systemBlocks(rules, profile, job) {
@@ -230,7 +230,8 @@ async function sayInEnglish(cfg, spanish, context, onPartial) {
 async function speakAs(cfg, spanish, context) {
   const t0 = Date.now();
   const out = (await callClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model), 10000)).trim();
-  return { en: /^SKIP\b/.test(out) ? '' : out.replace(/^["“]|["”]$/g, ''), ms: Date.now() - t0 };
+  const clean = out.split(/\n+/).map(x => x.trim()).filter(Boolean).pop() || '';
+  return { en: /^SKIP\b/.test(clean) ? '' : clean.replace(/^["“]|["”]$/g, ''), ms: Date.now() - t0 };
 }
 
 /** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */

@@ -50,7 +50,6 @@ async function playVoice(arrayBuffer) {
   players.push(out);
   if (cfg.voiceMonitor && cfg.voiceOutput) players.push(new Audio(url)); // copia por la salida normal (tus audífonos)
   voice.playing++;
-  setSpeaking(true); // tu propia voz en inglés no se toma como pregunta del entrevistador
   try {
     await Promise.all(players.map(p => new Promise(resolve => {
       p.onended = p.onerror = resolve;
@@ -59,7 +58,6 @@ async function playVoice(arrayBuffer) {
   } finally {
     voice.playing--;
     URL.revokeObjectURL(url);
-    if (!voice.playing) setTimeout(() => { if (!voice.playing) setSpeaking(false); }, 400);
   }
 }
 
@@ -105,9 +103,20 @@ function onVoiceMessage(m) {
   voice.joinTimer = setTimeout(() => sendVoice(voice.joiner.flush()), 1200);
 }
 
+// Tú hablas en español: una frase claramente en inglés es la voz del otro colándose al micrófono.
+const EN_WORDS = new Set('the you your what how why when where is are was were have has do does did can could would should will i we they this that with for about and of to in on it my me be been been tell'.split(' '));
+const ES_WORDS = new Set('el la los las de que y en un una es por con para no se lo mi tu yo como pero mas muy este esta eso hay estamos tengo'.split(' '));
+function looksEnglish(text) {
+  const w = (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]+/g) || [];
+  if (w.length < 3) return false;
+  const en = w.filter(x => EN_WORDS.has(x)).length, es = w.filter(x => ES_WORDS.has(x)).length;
+  return en >= 2 && en > es * 2;
+}
+
 function sendVoice(text) {
   clearTimeout(voice.joinTimer);
   if (!text || !voice.on) return;
+  if (looksEnglish(text)) { window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
   $('voiceInterim').textContent = '';
   const t0 = Date.now();
   const line = addVoiceLine(text, '', 0);
