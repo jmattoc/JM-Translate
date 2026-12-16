@@ -100,7 +100,30 @@ async function playVoice(arrayBuffer) {
   } finally {
     voice.playing--;
     URL.revokeObjectURL(url);
+    // Si ya no queda nada por sonar, un tono suave en tus audífonos: ya puedes seguir hablando.
+    if (cfg.voiceTone !== false) setTimeout(() => { if (!voice.playing && voice.on) playDoneTone(); }, 250);
   }
+}
+
+// Tono corto y bajito (dos notas) solo por tu salida normal: no va al micrófono virtual, la reunión no lo escucha.
+let toneCtx = null;
+function playDoneTone() {
+  try {
+    toneCtx = toneCtx || new AudioContext();
+    const t0 = toneCtx.currentTime;
+    [[660, 0], [880, 0.09]].forEach(([freq, at]) => {
+      const osc = toneCtx.createOscillator();
+      const gain = toneCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t0 + at);
+      gain.gain.exponentialRampToValueAtTime(0.06, t0 + at + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.12);
+      osc.connect(gain).connect(toneCtx.destination);
+      osc.start(t0 + at);
+      osc.stop(t0 + at + 0.13);
+    });
+  } catch (err) { window.jmc.log('MIVOZ tono error ' + err.message); }
 }
 
 // ── Filtro de eco: lo que suena en la computadora (el entrevistador, otra llamada, parlantes)
@@ -269,6 +292,7 @@ async function loadVoiceSettings() {
   $('voiceMonitor').checked = cfg.voiceMonitor !== false;
   $('voiceRecord').checked = !!cfg.voiceRecord;
   $('voiceAutoMic').checked = cfg.voiceAutoMic !== false;
+  $('voiceTone').checked = cfg.voiceTone !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -301,6 +325,7 @@ async function saveVoiceSettings() {
     voiceMonitor: $('voiceMonitor').checked,
     voiceRecord: $('voiceRecord').checked,
     voiceAutoMic: $('voiceAutoMic').checked,
+    voiceTone: $('voiceTone').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();

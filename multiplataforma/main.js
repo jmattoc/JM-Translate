@@ -33,6 +33,7 @@ const DEFAULTS = {
   openaiVoice: 'onyx',
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
+  voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
