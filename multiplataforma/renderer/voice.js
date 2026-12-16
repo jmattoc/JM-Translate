@@ -24,11 +24,12 @@ function addVoiceLine(es, en, ms) {
   const row = document.createElement('div');
   row.className = 'line me';
   const who = document.createElement('div'); who.className = 'who'; who.textContent = 'Tú';
-  const a = document.createElement('div'); a.className = 'orig'; a.textContent = es;
-  const b = document.createElement('div'); b.className = 'tr'; b.textContent = en || '…';
+  // Siempre igual: inglés chico arriba, español grande abajo.
+  const b = document.createElement('div'); b.className = 'orig'; b.textContent = en || '…';
   const c = document.createElement('span'); c.className = 'vms'; c.textContent = ms ? ` ${(ms / 1000).toFixed(1)} s` : '';
   b.append(c);
-  row.append(who, a, b);
+  const a = document.createElement('div'); a.className = 'tr'; a.textContent = es;
+  row.append(who, b, a);
   const box = $('lines');
   box.append(row);
   while (box.children.length > 60) box.firstChild.remove();

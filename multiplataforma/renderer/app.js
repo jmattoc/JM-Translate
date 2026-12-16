@@ -200,6 +200,13 @@ function onDeepgram(msg) {
   }
 }
 
+const ES_HINTS = new Set('el la los las de del que y en un una es por con para no se lo le mi tu yo como pero mas muy este esta eso hay estamos tengo usted ustedes buenos buenas gracias'.split(' '));
+const EN_HINTS = new Set('the you your what how why when where is are was were have has do does did can could would should will we they this that with for about and of to in on it my me be tell through'.split(' '));
+function isSpanishText(text) {
+  const w = (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-zñ]+/g) || [];
+  return w.filter(x => ES_HINTS.has(x)).length > w.filter(x => EN_HINTS.has(x)).length;
+}
+
 function addLine(original) {
   const line = document.createElement('div');
   line.className = 'line them';
@@ -219,7 +226,12 @@ function addLine(original) {
   $('lines').scrollTop = $('lines').scrollHeight;
 
   window.jmc.translate(original)
-    .then(es => { window.jmc.log('TRAD ' + es); tr.textContent = es && es.trim() ? es : ''; })
+    .then(es => {
+      window.jmc.log('TRAD ' + es);
+      tr.textContent = es && es.trim() ? es : '';
+      // Siempre igual: inglés chico arriba, español grande abajo (si el original era español, se invierten).
+      if (es && isSpanishText(original)) { orig.textContent = es; tr.textContent = original; }
+    })
     .catch(err => { tr.textContent = '(sin traducción: ' + err.message + ')'; });
 }
 
