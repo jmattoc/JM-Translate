@@ -71,7 +71,9 @@ test('prefiere la voz profesional ya entrenada', () => {
   const inst = { name: 'JM Copilot - mi voz', voice_id: 'i1', category: 'cloned' };
   const proTraining = { name: 'JM Copilot - mi voz PRO', voice_id: 'p1', category: 'professional', fine_tuning: { state: { eleven_flash_v2_5: 'fine_tuning' } } };
   const proReady = { ...proTraining, fine_tuning: { state: { eleven_flash_v2_5: 'fine_tuned' } } };
-  assert.deepStrictEqual(pickClonedVoice([inst, proTraining]), { id: 'i1', pro: false });
-  assert.deepStrictEqual(pickClonedVoice([inst, proReady]), { id: 'p1', pro: true });
+  assert.deepStrictEqual(pickClonedVoice([inst, proTraining]), { id: 'i1', pro: false, model: '', instantId: 'i1' });
+  assert.deepStrictEqual(pickClonedVoice([inst, proReady]), { id: 'p1', pro: true, model: 'eleven_flash_v2_5', instantId: 'i1' });
+  const proV4 = { ...proTraining, fine_tuning: { state: { eleven_flash_v2_5: 'not_started', eleven_v4: 'fine_tuned' } } };
+  assert.deepStrictEqual(pickClonedVoice([inst, proV4]), { id: 'p1', pro: true, model: 'eleven_v4', instantId: 'i1' });
   assert.strictEqual(pickClonedVoice([{ name: 'Otra', voice_id: 'x' }]), null);
 });

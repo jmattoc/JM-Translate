@@ -247,21 +247,21 @@ app.whenReady().then(() => {
   // Si aparece tu voz profesional (cuando ElevenLabs termina de entrenarla), se cambia sola a esa.
   let lastVoiceCheck = 0;
   async function ensureClonedVoice() {
-    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey || cfg.elevenVoicePro) return;
+    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey || (cfg.elevenVoicePro && cfg.elevenModel === 'eleven_flash_v2_5')) return; // con la PRO en otro modelo, sigue revisando por si llega la de flash
     if (cfg.elevenVoiceId && Date.now() - lastVoiceCheck < 10 * 60 * 1000) return;
     lastVoiceCheck = Date.now();
     try {
       const v = await tts.findClonedVoice(cfg);
-      if (v && (v.id !== cfg.elevenVoiceId || v.pro !== !!cfg.elevenVoicePro)) {
-        cfg = { ...cfg, elevenVoiceId: v.id, elevenVoicePro: v.pro }; saveConfig();
-        logLine(`MIVOZ voz clonada ${v.pro ? 'PROFESIONAL' : 'instantánea'} ${v.id.slice(-4)}`);
+      if (v && (v.id !== cfg.elevenVoiceId || v.pro !== !!cfg.elevenVoicePro || v.model !== (cfg.elevenModel || ''))) {
+        cfg = { ...cfg, elevenVoiceId: v.id, elevenVoicePro: v.pro, elevenModel: v.model, elevenInstantId: v.instantId }; saveConfig();
+        logLine(`MIVOZ voz clonada ${v.pro ? 'PROFESIONAL (' + v.model + ')' : 'instantánea'} ${v.id.slice(-4)}`);
       }
     } catch { /* sin red: se usa la voz que ya había */ }
   }
   ipcMain.handle('voice:tts', async (_e, text) => { await ensureClonedVoice(); return tts.synthesize(cfg, text); });
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
-    cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, ttsProvider: 'elevenlabs' };
+    cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, elevenModel: '', elevenInstantId: voiceId, ttsProvider: 'elevenlabs' };
     saveConfig();
     return voiceId;
   });

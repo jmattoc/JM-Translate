@@ -16,14 +16,16 @@ async function fail(res, who) {
 
 function buildElevenRequest(cfg, text) {
   const voice = cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE;
+  const model = cfg.elevenModel || 'eleven_flash_v2_5';
+  const fast = model === 'eleven_flash_v2_5' ? '&optimize_streaming_latency=3' : '';
   return {
-    url: `${ELEVEN_URL}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128&optimize_streaming_latency=3`,
+    url: `${ELEVEN_URL}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128${fast}`,
     init: {
       method: 'POST',
       headers: { 'xi-api-key': cfg.elevenKey, 'content-type': 'application/json', accept: 'audio/mpeg' },
       body: JSON.stringify({
         text,
-        model_id: 'eleven_flash_v2_5',
+        model_id: model,
         language_code: 'en',
         voice_settings: { stability: 0.5, similarity_boost: 0.85, speed: cfg.voiceSpeed || 1.0 },
       }),
@@ -61,7 +63,13 @@ async function synthesize(cfg, text) {
     req = buildElevenRequest(cfg, text);
   }
   const res = await fetch(req.url, { ...req.init, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
+  if (!res.ok) {
+    // Si la voz profesional falla, se sigue con tu voz instantánea y el modelo rápido: la frase no se pierde.
+    if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
+      return synthesize({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text);
+    }
+    throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
+  }
   return await res.arrayBuffer();
 }
 
@@ -86,17 +94,19 @@ const CLONE_NAME = 'JM Copilot - mi voz';
 
 /** Busca en tu cuenta de ElevenLabs la voz clonada por JM Copilot (sirve en cualquier computadora). */
 // Busca tu voz clonada por nombre. Prefiere la profesional ("JM Copilot - mi voz PRO") cuando ya terminó de entrenarse.
+// Modelos en orden de preferencia para hablar en vivo: el más rápido primero.
+const PRO_MODELS = ['eleven_flash_v2_5', 'eleven_v4_turbo', 'eleven_v4'];
+
 function pickClonedVoice(voices) {
   const mine = (voices || []).filter(x => x.name && x.name.startsWith(CLONE_NAME));
-  const trained = v => {
-    // Lista solo cuando terminó de entrenarse para el modelo que usamos (flash).
-    const st = v.fine_tuning && v.fine_tuning.state;
-    return !!st && st.eleven_flash_v2_5 === 'fine_tuned';
+  const readyModel = v => {
+    const st = (v.fine_tuning && v.fine_tuning.state) || {};
+    return PRO_MODELS.find(m => st[m] === 'fine_tuned') || null;
   };
-  const pro = mine.find(v => v.category === 'professional' && trained(v));
   const inst = mine.find(v => v.name === CLONE_NAME && v.category !== 'professional');
-  const v = pro || inst;
-  return v ? { id: v.voice_id, pro: !!pro } : null;
+  const pro = mine.find(v => v.category === 'professional' && readyModel(v));
+  if (pro) return { id: pro.voice_id, pro: true, model: readyModel(pro), instantId: inst ? inst.voice_id : '' };
+  return inst ? { id: inst.voice_id, pro: false, model: '', instantId: inst.voice_id } : null;
 }
 
 async function findClonedVoice(cfg) {
@@ -119,4 +129,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { synthesize, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { PRO_MODELS, synthesize, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
