@@ -203,6 +203,7 @@ app.whenReady().then(() => {
   const killVoice = () => { if (voiceWorker) { try { voiceWorker.kill(); } catch { /* ya cerrado */ } voiceWorker = null; } };
   ipcMain.handle('voice:start', e => new Promise(resolve => {
     killVoice();
+    ensureClonedVoice();
     if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz.' });
     const sender = e.sender;
     const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-mi-voz' });
@@ -242,17 +243,24 @@ app.whenReady().then(() => {
     return { en: r.en, audio, msAi: r.ms, msTts: Date.now() - t0 };
   });
   // La voz clonada vive en tu cuenta de ElevenLabs: en otra computadora basta pegar la clave y se encuentra sola.
+  // Si aparece tu voz profesional (cuando ElevenLabs termina de entrenarla), se cambia sola a esa.
+  let lastVoiceCheck = 0;
   async function ensureClonedVoice() {
-    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || cfg.elevenVoiceId || !cfg.elevenKey) return;
+    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey || cfg.elevenVoicePro) return;
+    if (cfg.elevenVoiceId && Date.now() - lastVoiceCheck < 10 * 60 * 1000) return;
+    lastVoiceCheck = Date.now();
     try {
-      const id = await tts.findClonedVoice(cfg);
-      if (id) { cfg = { ...cfg, elevenVoiceId: id }; saveConfig(); }
-    } catch { /* sin red: se usa la voz estándar */ }
+      const v = await tts.findClonedVoice(cfg);
+      if (v && (v.id !== cfg.elevenVoiceId || v.pro !== !!cfg.elevenVoicePro)) {
+        cfg = { ...cfg, elevenVoiceId: v.id, elevenVoicePro: v.pro }; saveConfig();
+        logLine(`MIVOZ voz clonada ${v.pro ? 'PROFESIONAL' : 'instantánea'} ${v.id.slice(-4)}`);
+      }
+    } catch { /* sin red: se usa la voz que ya había */ }
   }
   ipcMain.handle('voice:tts', async (_e, text) => { await ensureClonedVoice(); return tts.synthesize(cfg, text); });
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
-    cfg = { ...cfg, elevenVoiceId: voiceId, ttsProvider: 'elevenlabs' };
+    cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, ttsProvider: 'elevenlabs' };
     saveConfig();
     return voiceId;
   });

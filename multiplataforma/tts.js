@@ -85,15 +85,26 @@ async function cloneVoice(cfg, wav) {
 const CLONE_NAME = 'JM Copilot - mi voz';
 
 /** Busca en tu cuenta de ElevenLabs la voz clonada por JM Copilot (sirve en cualquier computadora). */
+// Busca tu voz clonada por nombre. Prefiere la profesional ("JM Copilot - mi voz PRO") cuando ya terminó de entrenarse.
+function pickClonedVoice(voices) {
+  const mine = (voices || []).filter(x => x.name && x.name.startsWith(CLONE_NAME));
+  const trained = v => {
+    const st = v.fine_tuning && v.fine_tuning.state;
+    return !st || Object.values(st).some(x => x === 'fine_tuned');
+  };
+  const pro = mine.find(v => v.category === 'professional' && trained(v));
+  const inst = mine.find(v => v.name === CLONE_NAME && v.category !== 'professional');
+  const v = pro || inst;
+  return v ? { id: v.voice_id, pro: !!pro } : null;
+}
+
 async function findClonedVoice(cfg) {
-  if (!cfg.elevenKey) return '';
-  const res = await fetch(`${ELEVEN_URL}/v2/voices?search=${encodeURIComponent(CLONE_NAME)}&page_size=10`, {
+  if (!cfg.elevenKey) return null;
+  const res = await fetch(`${ELEVEN_URL}/v2/voices?search=${encodeURIComponent(CLONE_NAME)}&page_size=20`, {
     headers: { 'xi-api-key': cfg.elevenKey }, signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return '';
-  const data = await res.json();
-  const v = (data.voices || []).find(x => x.name === CLONE_NAME);
-  return v ? v.voice_id : '';
+  if (!res.ok) return null;
+  return pickClonedVoice((await res.json()).voices);
 }
 
 /** PCM de 16 bits mono → archivo WAV. */
@@ -107,4 +118,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { synthesize, cloneVoice, findClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { synthesize, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
