@@ -101,7 +101,7 @@ function pickClonedVoice(voices) {
   const mine = (voices || []).filter(x => x.name && x.name.startsWith(CLONE_NAME));
   const readyModel = v => {
     const st = (v.fine_tuning && v.fine_tuning.state) || {};
-    return PRO_MODELS.find(m => st[m] === 'fine_tuned') || null;
+    return PRO_MODELS.find(m => st[m] === 'fine_tuned') || Object.keys(st).find(m => st[m] === 'fine_tuned') || null;
   };
   const inst = mine.find(v => v.name === CLONE_NAME && v.category !== 'professional');
   const pro = mine.find(v => v.category === 'professional' && readyModel(v));
