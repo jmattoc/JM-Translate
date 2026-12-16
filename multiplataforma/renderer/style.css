@@ -99,3 +99,8 @@ body.voice-mode .voice { border: none; padding: 4px 10px; font-size: 13px; }
 
 .ptt { display: block; width: 100%; margin: 6px 0; padding: 10px; font-size: 16px; font-weight: 600; border-radius: 8px; background: #24323d; color: #cfe3f0; border: 1px solid #3a5566; cursor: pointer; }
 .ptt.talking { background: #7a1f1f; border-color: #c94b4b; color: #fff; }
+
+/* Mi voz: pantalla limpia, solo la conversación y el botón Hablar */
+body.voice-mode #sayBtn, body.voice-mode #answerNowBtn, body.voice-mode #prepOpenBtn,
+body.voice-mode #emergency, body.voice-mode #askForm { display: none !important; }
+.vstate .info { cursor: help; opacity: .7; }

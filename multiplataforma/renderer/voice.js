@@ -11,12 +11,21 @@ const CLONE_TEXT = `Lee esto con calma, con tu voz normal, como si hablaras en u
 
 Luego puedes seguir contando, con tus palabras, qué hiciste esta semana.`;
 
-function voiceUi(text, cls = '') {
+// Estado corto en pantalla; el detalle queda en el ícono ⓘ (pasa el mouse por encima).
+function voiceUi(text, cls = '', short = '') {
   try { window.jmc.log('MIVOZ ui ' + text); } catch { /* sin registro */ }
   const el = $('voiceBox');
   el.classList.remove('hidden');
-  $('voiceState').textContent = text;
-  $('voiceState').className = 'vstate ' + cls;
+  const st = $('voiceState');
+  st.className = 'vstate ' + cls;
+  st.textContent = short || text;
+  if (short) {
+    const info = document.createElement('span');
+    info.className = 'info';
+    info.textContent = ' ⓘ';
+    info.title = text;
+    st.appendChild(info);
+  }
 }
 
 function addVoiceLine(es, en, ms) {
@@ -227,7 +236,7 @@ function setTalking(on) {
   voice.talking = on;
   const b = $('pttBtn');
   b.classList.toggle('talking', on);
-  b.textContent = on ? '⏺ Te escucho… pulsa para enviar (⌘⌥B)' : '🎙 Hablar (⌘⌥B)';
+  b.textContent = on ? '⏺ Te escucho… pulsa para enviar' : '🎙 Hablar';
 }
 function togglePtt() {
   if (!voice.on) return toggleVoice(); // si «Mi voz» está apagada, la enciende
@@ -288,7 +297,8 @@ async function startVoice() {
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
   const how = pttOn() ? ' Pulsa «Hablar» (⌘⌥B), di tu frase y pulsa otra vez para enviarla.' : '';
-  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
+  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
+    `🟢 Mi voz activa${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
 }
 
 // El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.
@@ -321,7 +331,7 @@ async function stopVoice() {
   $('voiceBtn').textContent = '🗣 Mi voz en inglés';
   $('voiceBtn').classList.remove('rec');
   $('voiceInterim').textContent = '';
-  voiceUi('En pausa. Pulsa «Mi voz en inglés» (Cmd/Ctrl+Option+V) para seguir.');
+  voiceUi('En pausa. Pulsa «Mi voz en inglés» (Cmd/Ctrl+Option+V) para seguir.', '', '⏸ En pausa');
 }
 
 const toggleVoice = () => (voice.on ? stopVoice() : startVoice()).catch(err => { window.jmc.log('MIVOZ fallo ' + (err && err.stack || err)); voiceUi('Error: ' + (err && err.message || err), 'error'); });

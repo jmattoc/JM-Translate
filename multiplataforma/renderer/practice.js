@@ -291,5 +291,5 @@ function initSay() {
   $('sayBtn').onclick = toggleSay;
   window.jmc.onSayHotkey(toggleSay);
   renderEmergency();
-  $('emergencyBtn').onclick = () => $('emergency').classList.toggle('hidden');
+  if ($('emergencyBtn')) $('emergencyBtn').onclick = () => $('emergency').classList.toggle('hidden');
 }
