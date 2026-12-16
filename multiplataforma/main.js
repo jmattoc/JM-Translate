@@ -6,6 +6,7 @@ const ai = require('./ai');
 const { modelsReady } = require('./local-stt');
 const { PhoneServer } = require('./phone');
 const tts = require('./tts');
+const sysmic = require('./sysmic');
 
 const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
 
@@ -32,6 +33,8 @@ const DEFAULTS = {
   openaiVoice: 'onyx',
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
+  voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
+  sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
 };
@@ -136,11 +139,12 @@ app.whenReady().then(() => {
 
   // Registro de prueba: solo si existe multiplataforma/debug.on. Queda en logs/ (fuera de Git) y no sale de tu computadora.
   const debugOn = () => fs.existsSync(path.join(__dirname, 'debug.on'));
-  ipcMain.on('log', (_e, line) => {
+  const logLine = line => {
     if (!debugOn()) return;
     fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true });
     fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
-  });
+  };
+  ipcMain.on('log', (_e, line) => logLine(line));
 
   // ── entrenador: transcribe tu grabación con un motor aparte (no interrumpe la escucha) ──
   let trainer = null;
@@ -218,6 +222,16 @@ app.whenReady().then(() => {
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);
   app.on('will-quit', killVoice);
+  // Micrófono predeterminado del sistema ↔ micrófono virtual.
+  const setPrev = prev => { cfg = { ...cfg, sysmicPrevious: prev || '' }; saveConfig(); };
+  ipcMain.handle('voice:sysmic', async (_e, on, hint) => {
+    if (!on) { const prev = cfg.sysmicPrevious; setPrev(''); return sysmic.restore(prev, logLine); }
+    const r = await sysmic.useVirtual(hint, logLine);
+    if (r.ok && r.previous) setPrev(r.previous);
+    return r;
+  });
+  if (cfg.sysmicPrevious) { const prev = cfg.sysmicPrevious; setPrev(''); sysmic.restore(prev, logLine); } // la última vez se cerró con «Mi voz» activa
+  app.on('will-quit', () => { if (cfg.sysmicPrevious) { sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); } });
   // español → inglés (Claude) → audio (ElevenLabs/OpenAI). Devuelve { en, audio, msAi, msTts }.
   ipcMain.handle('voice:speak', async (_e, spanish, context) => {
     const r = await ai.speakAs(cfg, spanish, context);

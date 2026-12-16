@@ -57,3 +57,11 @@ test('glosario: llega a la traducción de tu voz', () => {
   assert.ok(ai.GLOSSARY.includes('Jira = Gira'));
   assert.match(ai.buildVoiceRequest('hola', [], 'm').system[0].text, /GLOSSARY/);
 });
+
+test('sysmic elige el micrófono virtual correcto', () => {
+  const { pickVirtual } = require('../sysmic');
+  const inputs = ['Micrófono externo', 'IdeaShare 2ch', 'MacBook Pro Microphone'];
+  assert.strictEqual(pickVirtual(inputs, 'IdeaShare 2ch (Virtual)'), 'IdeaShare 2ch');
+  assert.strictEqual(pickVirtual(inputs, ''), 'IdeaShare 2ch');
+  assert.strictEqual(pickVirtual(['Micrófono externo'], ''), null);
+});

@@ -23,6 +23,7 @@
       "local-stt.js",
       "phone.js",
       "tts.js",
+      "sysmic.js",
       "glosario.txt",
       "stt-worker.js",
       "renderer/**",

@@ -187,7 +187,9 @@ async function startVoice() {
   const r = await window.jmc.voiceStart();
   if (!r.ok) return voiceUi('No pude iniciar: ' + r.error, 'error');
   try {
-    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // Fijar tu micrófono físico: si después la Mac pasa el predeterminado al virtual, no te escucharías a ti mismo en inglés.
+    const mic = await physicalMicId();
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   } catch (err) {
     window.jmc.voiceStop();
     return voiceUi('No pude usar el micrófono: ' + err.message, 'error');
@@ -213,7 +215,28 @@ async function startVoice() {
     const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === cfg.voiceOutput);
     if (d && d.label) { voice.outLabel = d.label; outName = /cable input/i.test(d.label) ? 'CABLE Output' : d.label.replace(/\s*\(.*\)$/, ''); }
   } catch { /* sin nombres */ }
-  voiceUi(`🟢 Habla en español: sale en inglés ${where}. En la reunión elige como micrófono «${outName}».${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
+  let micHint = ` En la reunión elige como micrófono «${outName}».`;
+  if (cfg.voiceAutoMic !== false && cfg.voiceOutput && window.jmc.platform === 'darwin') {
+    const r = await window.jmc.voiceSysMic(true, voice.outLabel || outName).catch(err => ({ ok: false, error: err.message }));
+    voice.sysmic = !!r.ok;
+    micHint = r.ok
+      ? ` La Mac ya usa «${r.virtual}» como micrófono: en Meet, Teams, WhatsApp o Zoom deja el micrófono en «Predeterminado».`
+      : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
+  }
+  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
+}
+
+// El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.
+async function physicalMicId() {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+    const isVirtual = d => /ideashare|blackhole|cable output|vb-audio/i.test(d.label);
+    const def = all.find(d => d.deviceId === 'default');
+    const real = all.filter(d => d.deviceId !== 'default' && d.deviceId !== 'communications' && !isVirtual(d));
+    // El predeterminado actual, si es físico ("Predeterminado - Micrófono externo").
+    const byDefault = def && real.find(d => def.label.includes(d.label));
+    return (byDefault || real[0] || {}).deviceId || null;
+  } catch { return null; }
 }
 
 async function stopVoice() {
@@ -224,6 +247,7 @@ async function stopVoice() {
   window.voiceActive = false;
   document.body.classList.remove('voice-mode');
   window.jmc.voiceStop();
+  if (voice.sysmic) { voice.sysmic = false; window.jmc.voiceSysMic(false).catch(() => {}); }
   if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
   if (voice.ctx) await voice.ctx.close().catch(() => {});
   voice.stream = voice.ctx = null;
@@ -244,6 +268,7 @@ async function loadVoiceSettings() {
   $('openaiVoice').value = cfg.openaiVoice || 'onyx';
   $('voiceMonitor').checked = cfg.voiceMonitor !== false;
   $('voiceRecord').checked = !!cfg.voiceRecord;
+  $('voiceAutoMic').checked = cfg.voiceAutoMic !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -275,6 +300,7 @@ async function saveVoiceSettings() {
     voiceOutput: $('voiceOutput').value,
     voiceMonitor: $('voiceMonitor').checked,
     voiceRecord: $('voiceRecord').checked,
+    voiceAutoMic: $('voiceAutoMic').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();
