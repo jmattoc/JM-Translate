@@ -89,8 +89,9 @@ const CLONE_NAME = 'JM Copilot - mi voz';
 function pickClonedVoice(voices) {
   const mine = (voices || []).filter(x => x.name && x.name.startsWith(CLONE_NAME));
   const trained = v => {
+    // Lista solo cuando terminó de entrenarse para el modelo que usamos (flash).
     const st = v.fine_tuning && v.fine_tuning.state;
-    return !st || Object.values(st).some(x => x === 'fine_tuned');
+    return !!st && st.eleven_flash_v2_5 === 'fine_tuned';
   };
   const pro = mine.find(v => v.category === 'professional' && trained(v));
   const inst = mine.find(v => v.name === CLONE_NAME && v.category !== 'professional');
