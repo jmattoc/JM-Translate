@@ -3,7 +3,7 @@
 // → se reproduce en un micrófono virtual (BlackHole 2ch en Mac, CABLE Input en Windows),
 //   que eliges como micrófono en Meet, Teams, Zoom o WhatsApp.
 
-const voice = { joiner: new SentenceJoiner(), joinTimer: null, on: false, stream: null, ctx: null, queue: Promise.resolve(), playing: 0, said: [], cloneRec: null, cloneTimer: null };
+const voice = { joiner: new SentenceJoiner(), joinTimer: null, on: false, stream: null, ctx: null, queue: Promise.resolve(), playing: 0, said: [], saidAt: [], cloneRec: null, cloneTimer: null };
 
 const CLONE_TEXT = `Lee esto con calma, con tu voz normal, como si hablaras en una reunión (un minuto):
 
@@ -28,8 +28,8 @@ function addVoiceLine(es, en, ms) {
   row.append(a, b);
   const box = $('voiceLines');
   box.prepend(row);
-  while (box.children.length > 6) box.lastChild.remove();
-  return { set(enText, total) { b.firstChild.textContent = '🇺🇸 ' + enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; } };
+  while (box.children.length > 3) box.lastChild.remove();
+  return { remove() { row.remove(); }, set(enText, total) { b.firstChild.textContent = '🇺🇸 ' + enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; } };
 }
 
 /** Reproduce el MP3 en el micrófono virtual y, si quieres, también en tus audífonos. */
@@ -66,6 +66,14 @@ window.noteSystemAudio = text => {
 function echoWords(text) {
   return (text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(w => w.length > 2);
 }
+// Tu propia voz en inglés vuelve a sonar en la computadora (audífonos/parlantes): no es el entrevistador.
+window.isOwnVoiceEcho = text => {
+  if (!voice.on && !voice.playing) return false;
+  const words = echoWords(text);
+  if (words.length < 2) return false;
+  const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 20000).flatMap(s => echoWords(s.en)));
+  return pool.size > 0 && words.filter(w => pool.has(w)).length / words.length >= 0.6;
+};
 function isEcho(text) {
   const mine = echoWords(text);
   if (mine.length < 2) return false;
@@ -101,11 +109,11 @@ function sendVoice(text) {
   const job = window.jmc.voiceSpeak(text, context).catch(err => ({ error: err.message }));
   voice.queue = voice.queue.then(async () => {
     const r = await job;
-    if (isEcho(text)) { line.set('(era el audio de la computadora, no tu voz: no se dijo)'); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
+    if (isEcho(text)) { line.remove(); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
     if (r.error) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
-    if (!r.en) { line.set('(nada que decir)'); return; }
+    if (!r.en) { line.remove(); return; }
     line.set(r.en, Date.now() - t0);
-    voice.said.push(r.en);
+    voice.said.push(r.en); voice.saidAt.push({ t: Date.now(), en: r.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
     window.jmc.log(`MIVOZ [${text}] => ${r.en} (ia ${r.msAi} ms, voz ${r.msTts} ms, total ${Date.now() - t0} ms)`);
     if (voice.on) await playVoice(r.audio);
   });
@@ -136,6 +144,8 @@ async function startVoice() {
     window.jmc.voiceAudio(e.data);
   };
   voice.on = true;
+  window.voiceActive = true;
+  document.body.classList.add('voice-mode');
   $('voiceBtn').textContent = '⏹ Mi voz';
   $('voiceBtn').classList.add('rec');
   const where = cfg.voiceOutput ? 'en el micrófono virtual' : 'por tus parlantes (elige el micrófono virtual en Ajustes)';
@@ -146,6 +156,8 @@ async function stopVoice() {
   clearTimeout(voice.joinTimer);
   voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
+  window.voiceActive = false;
+  document.body.classList.remove('voice-mode');
   window.jmc.voiceStop();
   if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
   if (voice.ctx) await voice.ctx.close().catch(() => {});

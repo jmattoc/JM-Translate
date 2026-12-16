@@ -78,3 +78,8 @@ header #startBtn { margin-right: auto; }
 .vms { color: #6f7680; font-size: 11px; }
 menu.inline { padding: 0; margin: 4px 0; display: flex; gap: 6px; }
 .clone-text { white-space: pre-wrap; background: #222630; padding: 8px; border-radius: 6px; font: 14px/1.5 inherit; }
+
+/* Modo «Mi voz en inglés»: solo lo esencial — subtítulos de lo que te dicen y tus frases en inglés */
+body.voice-mode #copilotBox { display: none !important; }
+body.voice-mode .voice { font-size: 15px; border: 1px solid #2e6b46; }
+body.voice-mode .ven { font-size: 17px; }
