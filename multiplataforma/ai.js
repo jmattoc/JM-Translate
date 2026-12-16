@@ -22,7 +22,9 @@ PRON: <the same English answer written so a Spanish speaker can read it aloud, S
 ES: <the same answer in Spanish>
 HINT: <3-6 words in Spanish: what they asked>`;
 
-const TRANSLATE_SYSTEM = `Translate the interviewer's words from English to natural Latin American Spanish.
+const TRANSLATE_SYSTEM = `Translate what the other person said so the user sees it in both languages:
+- If it is in English, translate it to natural Latin American Spanish.
+- If it is in Spanish, translate it to natural spoken English (so the user also learns how to say it).
 Keep technical terms that developers say in English as they are (.NET, Kubernetes, CI/CD, pipeline, deploy, backlog, sprint, stakeholders, etc.).
 Reply ONLY with the translation, nothing else.`;
 

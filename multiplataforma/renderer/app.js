@@ -215,7 +215,7 @@ function addLine(original) {
   $('lines').scrollTop = $('lines').scrollHeight;
 
   window.jmc.translate(original)
-    .then(es => { window.jmc.log('TRAD ' + es); if (!es || !es.trim()) { line.remove(); return; } tr.textContent = es; })
+    .then(es => { window.jmc.log('TRAD ' + es); tr.textContent = es && es.trim() ? es : ''; })
     .catch(err => { tr.textContent = '(sin traducción: ' + err.message + ')'; });
 }
 
