@@ -157,10 +157,10 @@ async function loadVoiceSettings() {
   });
   if (cfg.voiceOutput && [...sel.options].some(o => o.value === cfg.voiceOutput)) sel.value = cfg.voiceOutput;
   else {
-    const virtual = [...sel.options].find(o => /blackhole|cable input|vb-audio/i.test(o.text));
+    const virtual = [...sel.options].find(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text));
     sel.value = virtual ? virtual.value : '';
   }
-  $('voiceOutputNote').textContent = [...sel.options].some(o => /blackhole|cable input|vb-audio/i.test(o.text))
+  $('voiceOutputNote').textContent = [...sel.options].some(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text))
     ? 'Elige el micrófono virtual. En la reunión pon como micrófono ' + (window.jmc.platform === 'darwin' ? '«BlackHole 2ch».' : '«CABLE Output».')
     : (window.jmc.platform === 'darwin'
       ? 'Falta el micrófono virtual: instala BlackHole 2ch (existingsound.com/blackhole o «brew install blackhole-2ch») y vuelve a abrir Ajustes.'
