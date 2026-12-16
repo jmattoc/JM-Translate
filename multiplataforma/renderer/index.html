@@ -24,6 +24,7 @@
   </div>
   <section id="voiceBox" class="voice hidden">
     <div id="voiceState" class="vstate"></div>
+    <button id="pttBtn" class="ptt hidden" title="Pulsa para empezar a hablar y otra vez para enviar (Cmd/Ctrl+Option+B)">🎙 Hablar (⌘⌥B)</button>
     <div id="voiceInterim" class="vinterim"></div>
     <div id="voiceLines"></div>
   </section>
@@ -97,6 +98,7 @@
       </label>
       <p class="note" id="voiceOutputNote"></p>
       <label class="check"><input id="voiceMonitor" type="checkbox"> Escucharme también en mis audífonos</label>
+      <label class="check"><input id="voicePTT" type="checkbox"> Pulsar para hablar: Cmd/Ctrl+Option+B (o el botón «Hablar») empieza a escucharte; púlsalo otra vez y tu frase sale al instante, sin esperar la pausa</label>
       <label class="check"><input id="voiceTone" type="checkbox"> Tono suave en tus audífonos cuando termina de sonar tu inglés (la reunión no lo escucha)</label>
       <label class="check"><input id="voiceAutoMic" type="checkbox"> Al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado (Meet, Teams, WhatsApp, Zoom) y lo devuelve al apagarla</label>
       <label class="check"><input id="voiceRecord" type="checkbox"> Grabar la conversación mientras «Mi voz» está activa (para practicar; avisa si hay otras personas)</label>

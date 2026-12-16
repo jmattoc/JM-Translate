@@ -77,3 +77,22 @@ test('prefiere la voz profesional ya entrenada', () => {
   assert.deepStrictEqual(pickClonedVoice([inst, proV4]), { id: 'p1', pro: true, model: 'eleven_v4', instantId: 'i1' });
   assert.strictEqual(pickClonedVoice([{ name: 'Otra', voice_id: 'x' }]), null);
 });
+
+test('pulsar para hablar: endNow termina la frase sin esperar el silencio', () => {
+  const { LocalStt } = require('../local-stt');
+  let queue = [];
+  const fake = {
+    OfflineRecognizer: class { createStream() { return { acceptWaveform() {} }; } decode() {} getResult() { return { text: 'hola equipo' }; } },
+    Vad: class {
+      acceptWaveform() {} isDetected() { return true; } isEmpty() { return queue.length === 0; }
+      front() { return { samples: new Float32Array(10) }; } pop() { queue.shift(); }
+      flush() { queue.push(1); } reset() {}
+    },
+  };
+  const msgs = [];
+  const stt = new LocalStt('/x', m => msgs.push(m), fake);
+  stt.feed(new Int16Array(1000));
+  stt.endNow();
+  assert.ok(msgs.some(m => m.type === 'Results' && m.is_final && m.channel.alternatives[0].transcript === 'hola equipo'));
+  assert.deepStrictEqual(msgs[msgs.length - 1], { type: 'UtteranceEnd', forced: true });
+});

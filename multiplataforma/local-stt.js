@@ -97,6 +97,16 @@ class LocalStt {
     }
   }
 
+  /** Pulsar para hablar: soltaste la tecla, la frase termina ya, sin esperar el silencio. */
+  endNow() {
+    if (this.pending.length) { this.vad.acceptWaveform(this.pending); this.pending = new Float32Array(0); }
+    this.vad.flush();
+    this.flushSegments();
+    this.vad.reset();
+    this.speech = []; this.speechLen = 0; this.sinceInterim = 0; this.silence = 0; this.spoke = false;
+    this.onMessage({ type: 'UtteranceEnd', forced: true });
+  }
+
   flushSegments() {
     while (!this.vad.isEmpty()) {
       const seg = this.vad.front(false); // false: Electron no admite buffers externos

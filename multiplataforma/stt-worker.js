@@ -21,6 +21,8 @@ process.parentPort.on('message', e => {
     } catch (err) {
       process.parentPort.postMessage({ type: 'decoded', id: m.id, text: '', error: err.message });
     }
+  } else if (m.type === 'end' && stt) {
+    try { stt.endNow(); } catch (err) { process.parentPort.postMessage({ type: 'error', error: err.message }); }
   } else if (m.type === 'audio' && stt) {
     try { stt.feed(new Int16Array(m.buf)); } catch (err) { process.parentPort.postMessage({ type: 'error', error: err.message }); }
   }

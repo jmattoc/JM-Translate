@@ -146,7 +146,11 @@ window.isOwnVoiceEcho = text => {
 };
 function isEcho(text) {
   const mine = echoWords(text);
-  if (mine.length < 2) return false;
+  if (!mine.length) return false;
+  if (mine.length < 2) { // frase cortita ("¿Lo agrego?"): eco solo si sonó igual hace un momento
+    const recent = new Set(heardRecently.filter(h => Date.now() - h.t < 4000).flatMap(h => h.words));
+    return recent.has(mine[0]);
+  }
   const pool = new Set(heardRecently.filter(h => Date.now() - h.t < 6000).flatMap(h => h.words));
   if (!pool.size) return false;
   const hits = mine.filter(w => pool.has(w)).length;
@@ -155,6 +159,7 @@ function isEcho(text) {
 
 function onVoiceMessage(m) {
   if (!voice.on) return;
+  if (pttOn()) return onPttMessage(m);
   if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
   if (m.type !== 'Results') return;
   const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
@@ -200,6 +205,38 @@ function sendVoice(text) {
   });
 }
 
+// ── Pulsar para hablar: una pulsación empieza, otra envía al instante. No hay que esperar la pausa,
+// y nada de lo que se oiga mientras no hablas (el entrevistador, parlantes) se traduce.
+const pttOn = () => cfg.voicePTT !== false;
+function onPttMessage(m) {
+  if (m.type === 'Results') {
+    const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
+    if (!text) return;
+    if (m.is_final) voice.pttText.push(text);
+    $('voiceInterim').textContent = '🎤 ' + [...voice.pttText, m.is_final ? '' : text].join(' ').trim();
+    return;
+  }
+  if (m.type === 'UtteranceEnd' && m.forced) {
+    const text = voice.pttText.join(' ').trim();
+    voice.pttText = [];
+    $('voiceInterim').textContent = '';
+    if (text) sendVoice(text);
+  }
+}
+function setTalking(on) {
+  voice.talking = on;
+  const b = $('pttBtn');
+  b.classList.toggle('talking', on);
+  b.textContent = on ? '⏺ Te escucho… pulsa para enviar (⌘⌥B)' : '🎙 Hablar (⌘⌥B)';
+}
+function togglePtt() {
+  if (!voice.on) return toggleVoice(); // si «Mi voz» está apagada, la enciende
+  if (!pttOn()) return;
+  if (!voice.talking) { voice.pttText = []; setTalking(true); return; }
+  setTalking(false);
+  setTimeout(() => window.jmc.voiceEnd(), 120); // deja pasar el último pedacito de audio
+}
+
 async function startVoice() {
   if (!cfg.anthropicKey) return voiceUi('Falta la clave de Anthropic (Ajustes).', 'error');
   const provider = cfg.ttsProvider || 'elevenlabs';
@@ -224,9 +261,13 @@ async function startVoice() {
   node.port.onmessage = e => {
     // Si te escuchas por parlantes, no tomar tu propia voz en inglés como si hablaras tú.
     if (voice.playing && cfg.voiceMonitor) return;
+    if (pttOn() && !voice.talking) return; // pulsar para hablar: solo mientras está activado
     window.jmc.voiceAudio(e.data);
   };
   voice.on = true;
+  voice.pttText = [];
+  setTalking(false);
+  $('pttBtn').classList.toggle('hidden', !pttOn());
   startRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
   window.voiceActive = true;
   document.body.classList.add('voice-mode');
@@ -246,7 +287,8 @@ async function startVoice() {
       ? ` La Mac ya usa «${r.virtual}» como micrófono: en Meet, Teams, WhatsApp o Zoom deja el micrófono en «Predeterminado».`
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
-  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
+  const how = pttOn() ? ' Pulsa «Hablar» (⌘⌥B), di tu frase y pulsa otra vez para enviarla.' : '';
+  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live');
 }
 
 // El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.
@@ -266,6 +308,8 @@ async function stopVoice() {
   clearTimeout(voice.joinTimer);
   voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
+  setTalking(false);
+  $('pttBtn').classList.add('hidden');
   stopRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
   window.voiceActive = false;
   document.body.classList.remove('voice-mode');
@@ -293,6 +337,7 @@ async function loadVoiceSettings() {
   $('voiceRecord').checked = !!cfg.voiceRecord;
   $('voiceAutoMic').checked = cfg.voiceAutoMic !== false;
   $('voiceTone').checked = cfg.voiceTone !== false;
+  $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -326,6 +371,7 @@ async function saveVoiceSettings() {
     voiceRecord: $('voiceRecord').checked,
     voiceAutoMic: $('voiceAutoMic').checked,
     voiceTone: $('voiceTone').checked,
+    voicePTT: $('voicePTT').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();
@@ -375,6 +421,8 @@ async function toggleClone() {
 function initVoice() {
   $('voiceBtn').onclick = toggleVoice;
   window.jmc.onVoiceHotkey(toggleVoice);
+  window.jmc.onPttHotkey(togglePtt);
+  $('pttBtn').addEventListener('click', togglePtt);
   window.jmc.onVoice(onVoiceMessage);
   $('settingsBtn').addEventListener('click', () => loadVoiceSettings());
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });

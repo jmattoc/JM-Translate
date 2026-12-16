@@ -33,6 +33,7 @@ const DEFAULTS = {
   openaiVoice: 'onyx',
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
+  voicePTT: true,            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
@@ -223,6 +224,7 @@ app.whenReady().then(() => {
   }));
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);
+  ipcMain.on('voice:end', () => { if (voiceWorker) voiceWorker.postMessage({ type: 'end' }); });
   app.on('will-quit', killVoice);
   // Micrófono predeterminado del sistema ↔ micrófono virtual.
   const setPrev = prev => { cfg = { ...cfg, sysmicPrevious: prev || '' }; saveConfig(); };
@@ -295,6 +297,7 @@ app.whenReady().then(() => {
   // «Mi voz en inglés»: activa o pausa la interpretación de tu micrófono.
   globalShortcut.register('CommandOrControl+Alt+L', () => { if (win) win.webContents.send('hotkey:say'); });
   globalShortcut.register('CommandOrControl+Alt+V', () => { if (win) win.webContents.send('hotkey:voice'); });
+  globalShortcut.register('CommandOrControl+Alt+B', () => { if (win) win.webContents.send('hotkey:ptt'); });
   globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;
