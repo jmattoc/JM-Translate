@@ -69,7 +69,7 @@ async function synthesize(cfg, text) {
 async function cloneVoice(cfg, wav) {
   if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs.');
   const form = new FormData();
-  form.append('name', 'JM Copilot - mi voz');
+  form.append('name', CLONE_NAME);
   form.append('description', 'Voz de Javier para hablar en inglés en llamadas');
   form.append('remove_background_noise', 'true');
   form.append('files', new Blob([wav], { type: 'audio/wav' }), 'mi-voz.wav');
@@ -80,6 +80,20 @@ async function cloneVoice(cfg, wav) {
   const data = await res.json();
   if (!data.voice_id) throw new Error('ElevenLabs no devolvió el id de la voz.');
   return data.voice_id;
+}
+
+const CLONE_NAME = 'JM Copilot - mi voz';
+
+/** Busca en tu cuenta de ElevenLabs la voz clonada por JM Copilot (sirve en cualquier computadora). */
+async function findClonedVoice(cfg) {
+  if (!cfg.elevenKey) return '';
+  const res = await fetch(`${ELEVEN_URL}/v2/voices?search=${encodeURIComponent(CLONE_NAME)}&page_size=10`, {
+    headers: { 'xi-api-key': cfg.elevenKey }, signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return '';
+  const data = await res.json();
+  const v = (data.voices || []).find(x => x.name === CLONE_NAME);
+  return v ? v.voice_id : '';
 }
 
 /** PCM de 16 bits mono → archivo WAV. */
@@ -93,4 +107,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { synthesize, cloneVoice, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { synthesize, cloneVoice, findClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

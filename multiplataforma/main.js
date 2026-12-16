@@ -213,11 +213,20 @@ app.whenReady().then(() => {
   ipcMain.handle('voice:speak', async (_e, spanish, context) => {
     const r = await ai.speakAs(cfg, spanish, context);
     if (!r.en) return { en: '', msAi: r.ms };
+    await ensureClonedVoice();
     const t0 = Date.now();
     const audio = await tts.synthesize(cfg, r.en);
     return { en: r.en, audio, msAi: r.ms, msTts: Date.now() - t0 };
   });
-  ipcMain.handle('voice:tts', (_e, text) => tts.synthesize(cfg, text));
+  // La voz clonada vive en tu cuenta de ElevenLabs: en otra computadora basta pegar la clave y se encuentra sola.
+  async function ensureClonedVoice() {
+    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || cfg.elevenVoiceId || !cfg.elevenKey) return;
+    try {
+      const id = await tts.findClonedVoice(cfg);
+      if (id) { cfg = { ...cfg, elevenVoiceId: id }; saveConfig(); }
+    } catch { /* sin red: se usa la voz estándar */ }
+  }
+  ipcMain.handle('voice:tts', async (_e, text) => { await ensureClonedVoice(); return tts.synthesize(cfg, text); });
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
     cfg = { ...cfg, elevenVoiceId: voiceId, ttsProvider: 'elevenlabs' };
