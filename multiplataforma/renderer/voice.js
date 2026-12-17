@@ -344,8 +344,20 @@ function setTalking(on) {
   voice.talking = on;
   const b = $('pttBtn');
   b.classList.toggle('talking', on);
-  b.textContent = on ? '⏺ Te escucho… pulsa para enviar' : '🎙 Hablar';
+  b.textContent = on ? '⏺ Te escucho… suelta para enviar' : '🎙 Mantén para hablar';
 }
+// Mantener para hablar: al presionar empieza a escucharte, al soltar se envía.
+function pttDown() {
+  if (!voice.on || !pttOn() || voice.talking) return;
+  voice.pttText = [];
+  setTalking(true);
+}
+function pttUp() {
+  if (!voice.talking) return;
+  setTalking(false);
+  setTimeout(() => window.jmc.voiceEnd(), 150); // deja pasar el último pedacito de audio
+}
+
 function togglePtt() {
   if (!voice.on) return toggleVoice(); // si «Mi voz» está apagada, la enciende
   if (!pttOn()) return;
@@ -410,7 +422,7 @@ async function startVoiceNow() {
       ? ` La Mac ya usa «${r.virtual}» como micrófono: en Meet, Teams, WhatsApp o Zoom deja el micrófono en «Predeterminado».`
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
-  const how = pttOn() ? ' Pulsa «Hablar» (⌘⌥B), di tu frase y pulsa otra vez para enviarla.' : '';
+  const how = pttOn() ? ' Mantén presionada la tecla Option derecha mientras hablas; al soltarla, sale en inglés.' : '';
   voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
     `🟢 Mi voz activa${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
 }
@@ -549,7 +561,17 @@ function initVoice() {
   window.jmc.onVoiceHotkey(toggleVoice);
   window.jmc.onPttHotkey(togglePtt);
   window.jmc.onVoiceStream(onVoiceStream);
-  $('pttBtn').addEventListener('click', togglePtt);
+  // Botón: mantenerlo presionado = hablar; un toque corto = empieza, y otro toque = envía.
+  let pressAt = 0, wasTalking = false;
+  $('pttBtn').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (!voice.on) return toggleVoice();
+    pressAt = Date.now(); wasTalking = voice.talking;
+    if (wasTalking) pttUp(); else pttDown();
+  });
+  $('pttBtn').addEventListener('pointerup', () => { if (!wasTalking && pressAt && Date.now() - pressAt > 350) pttUp(); pressAt = 0; });
+  $('pttBtn').addEventListener('pointerleave', () => { if (pressAt && !wasTalking && Date.now() - pressAt > 350) pttUp(); pressAt = 0; });
+  window.jmc.onPttHold(down => (down ? pttDown() : pttUp()));
   window.jmc.onVoice(onVoiceMessage);
   $('settingsBtn').addEventListener('click', () => loadVoiceSettings());
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });

@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceSaveRec: buf => ipcRenderer.invoke('voice:saveRec', buf),
   onVoiceHotkey: cb => ipcRenderer.on('hotkey:voice', () => cb()),
   onPttHotkey: cb => ipcRenderer.on('hotkey:ptt', () => cb()),
+  onPttHold: cb => ipcRenderer.on('ptt:hold', (_e, down) => cb(down)),
+  pttStatus: () => ipcRenderer.invoke('ptt:status'),
   voiceEnd: () => ipcRenderer.send('voice:end'),
   onStt: (onMessage, onError) => {
     ipcRenderer.on('stt:message', (_e, m) => onMessage(m));

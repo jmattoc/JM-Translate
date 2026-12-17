@@ -35,7 +35,8 @@ const DEFAULTS = {
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
-  voicePTT: true,            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
+  voicePTT: true,
+  voiceHoldKey: true,        // mantener Option derecha (Alt Gr en Windows) mientras hablas; al soltar, se envía            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
@@ -321,6 +322,30 @@ app.whenReady().then(() => {
   if (cfg.phone) applyPhone();
 
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
+  // Mantener para hablar: Option derecha (Mac) o Alt Gr (Windows), desde cualquier app. Al soltar, se envía.
+  // En Mac necesita el permiso de Accesibilidad para «Electron» (se pide una sola vez).
+  let holdHook = null, holdDown = false, accessAsked = false;
+  function startHoldKey() {
+    if (holdHook || cfg.voiceHoldKey === false || cfg.voicePTT === false) return;
+    if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
+      if (!accessAsked) { accessAsked = true; systemPreferences.isTrustedAccessibilityClient(true); logLine('PTT tecla: falta el permiso de Accesibilidad'); }
+      setTimeout(startHoldKey, 5000);
+      return;
+    }
+    try {
+      const { uIOhook, UiohookKey } = require('uiohook-napi');
+      const KEY = UiohookKey.AltRight;
+      const send = down => { if (win && !win.isDestroyed()) win.webContents.send('ptt:hold', down); };
+      uIOhook.on('keydown', e => { if (e.keycode === KEY && !holdDown) { holdDown = true; send(true); } });
+      uIOhook.on('keyup', e => { if (e.keycode === KEY && holdDown) { holdDown = false; send(false); } });
+      uIOhook.start();
+      holdHook = uIOhook;
+      logLine('PTT tecla lista: mantener Option derecha');
+    } catch (err) { logLine('PTT tecla error ' + err.message); }
+  }
+  app.on('will-quit', () => { try { if (holdHook) holdHook.stop(); } catch { /* */ } });
+  ipcMain.handle('ptt:status', () => ({ ready: !!holdHook, needsPermission: process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false) }));
+
   // «📷 Ver pantalla»: una foto de la pantalla (JM Copilot no sale en ella) que el copiloto usa por 3 minutos.
   let screenShot = null;
   async function captureScreen() {
@@ -353,6 +378,7 @@ app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Alt+V', () => { if (win) win.webContents.send('hotkey:voice'); });
   globalShortcut.register('CommandOrControl+Alt+B', () => { if (win) win.webContents.send('hotkey:ptt'); });
   globalShortcut.register('CommandOrControl+Alt+S', () => { if (win) win.webContents.send('hotkey:screen'); });
+  startHoldKey();
   globalShortcut.register('CommandOrControl+Alt+K', () => { if (win) win.webContents.send('hotkey:answer'); });
   globalShortcut.register('CommandOrControl+Alt+J', () => {
     if (!win) return;
