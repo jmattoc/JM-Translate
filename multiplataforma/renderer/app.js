@@ -266,7 +266,7 @@ async function askCopilot(question, context) {
       + ` · empezó en ${(r.firstMs / 1000).toFixed(1)} s`;
     showAnswer(r);
     recordAnswer(question, r);
-    window.jmc.log(`COPILOTO (primer texto ${r.firstMs} ms, total ${r.ms} ms) [${question}] => ${r.en} | ${r.es}`);
+    window.jmc.log(`COPILOTO (primer texto ${r.firstMs} ms, total ${r.ms} ms, fin ${r.stop || '?'}) [${question}] => ${r.en} | ${r.es}`);
     window.jmc.log(`PRONUNCIACION ${r.pron}`);
   } catch (err) {
     if (id !== copilotRequest) return;

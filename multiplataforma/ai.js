@@ -5,8 +5,8 @@ const { fetchKeep } = require('./net');
 
 const API_URL = process.env.JMC_ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages';
 
-const COPILOT_RULES = `You help a Spanish-speaking candidate in a live job interview held in English.
-The candidate will read your answer aloud, and their spoken English is basic.
+const COPILOT_RULES = `You are the conversation assistant of a Spanish-speaking software professional in a meeting held in English (work meetings, client calls or job interviews).
+Suggest what they could answer, in their own voice. Their spoken English is basic, so they may say it in Spanish through a translator or read it.
 
 Rules:
 - Answer in the first person, as the candidate. Facts about the candidate (employers, roles, years, projects, numbers, tools they used) come ONLY from the PROFILE: never invent them.
@@ -186,6 +186,7 @@ async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
   const decoder = new TextDecoder();
   let buf = '';
   let text = '';
+  let stop = '';
   for await (const chunk of res.body) {
     buf += decoder.decode(chunk, { stream: true });
     let nl;
@@ -198,11 +199,14 @@ async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
       if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
         text += ev.delta.text;
         onText(text);
+      } else if (ev.type === 'message_delta' && ev.delta?.stop_reason) {
+        stop = ev.delta.stop_reason;
       } else if (ev.type === 'error') {
         throw new Error(ev.error?.message || 'error de la API');
       }
     }
   }
+  streamClaude.lastStop = stop; // por qué terminó (end_turn, max_tokens, refusal…): sirve para el registro
   return text;
 }
 
@@ -214,7 +218,9 @@ async function copilot(cfg, question, context, onPartial, screenJpeg) {
     if (!firstMs) firstMs = Date.now() - t0;
     if (onPartial) onPartial(parseCopilotReply(partial));
   });
-  return { ...parseCopilotReply(text), ms: Date.now() - t0, firstMs };
+  const out = { ...parseCopilotReply(text), ms: Date.now() - t0, firstMs, stop: streamClaude.lastStop };
+  if (!text.trim()) out.es = out.es || `(La IA no devolvió sugerencia: ${out.stop || 'sin texto'})`;
+  return out;
 }
 
 async function translate(cfg, text) {
