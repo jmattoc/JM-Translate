@@ -336,13 +336,13 @@ app.whenReady().then(() => {
     }
     try {
       const { uIOhook, UiohookKey } = require('uiohook-napi');
-      const KEY = UiohookKey.AltRight;
+      const KEYS = new Set([UiohookKey.AltRight, UiohookKey.MetaRight]); // Option derecha o Command derecho
       const send = down => { if (win && !win.isDestroyed()) win.webContents.send('ptt:hold', down); };
-      uIOhook.on('keydown', e => { if (e.keycode === KEY && !holdDown) { holdDown = true; send(true); } });
-      uIOhook.on('keyup', e => { if (e.keycode === KEY && holdDown) { holdDown = false; send(false); } });
+      uIOhook.on('keydown', e => { if (KEYS.has(e.keycode) && !holdDown) { holdDown = true; send(true); } });
+      uIOhook.on('keyup', e => { if (KEYS.has(e.keycode) && holdDown) { holdDown = false; send(false); } });
       uIOhook.start();
       holdHook = uIOhook;
-      logLine('PTT tecla lista: mantener Option derecha');
+      logLine('PTT tecla lista: mantener Command u Option derecha');
     } catch (err) { logLine('PTT tecla error ' + err.message); }
   }
   app.on('will-quit', () => { try { if (holdHook) holdHook.stop(); } catch { /* */ } });

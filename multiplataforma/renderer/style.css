@@ -62,7 +62,7 @@ header { flex-wrap: wrap; }
 header .status { order: 10; flex-basis: 100%; font-size: 12px; }
 header #startBtn { margin-right: auto; }
 .quick { display: flex; gap: 6px; }
-.quick button { flex: 1; }
+.quick button { flex: 0 0 auto; }
 #sayBtn.rec, #voiceBtn.rec { background: #b3261e; border-color: #b3261e; color: #fff; }
 .emergency { display: flex; flex-wrap: wrap; gap: 6px; }
 .emergency button { font-size: 12px; padding: 4px 8px; }
@@ -100,7 +100,7 @@ body.voice-mode .ven { font-size: 17px; }
 #voiceLines { display: none; }
 body.voice-mode .voice { border: none; padding: 4px 10px; font-size: 13px; }
 
-.ptt { display: block; width: 100%; margin: 6px 0; padding: 10px; font-size: 16px; font-weight: 600; border-radius: 8px; background: #24323d; color: #cfe3f0; border: 1px solid #3a5566; cursor: pointer; }
+.ptt { display: inline-block; margin: 0; padding: 6px 14px; font-size: 14px; font-weight: 600; border-radius: 8px; background: #24323d; color: #cfe3f0; border: 1px solid #3a5566; cursor: pointer; }
 .ptt.talking { background: #7a1f1f; border-color: #c94b4b; color: #fff; }
 
 /* Mi voz: pantalla limpia, solo la conversación y el botón Hablar */
