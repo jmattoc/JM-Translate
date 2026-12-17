@@ -196,7 +196,7 @@ function onDeepgram(msg) {
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') { $('interim').textContent = ev.text; if (window.noteSystemAudio) window.noteSystemAudio(ev.text); }
     else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
-    else if (ev.type === 'turn-end' && (!window.voiceActive || cfg.voiceSuggest !== false)) maybeAskCopilot(ev.question, ev.context);
+    else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
   }
 }
 
@@ -236,7 +236,7 @@ function addLine(original) {
 }
 
 function maybeAskCopilot(question, context) {
-  if (!cfg.copilot) return;
+  if (!cfg.copilot || !cfg.aiSuggest) return; // solo con «💡 IA» activado
   if (question.split(/\s+/).filter(Boolean).length < MIN_QUESTION_WORDS) return; // «Okay», «Thanks»…
   askCopilot(question, context);
 }
@@ -393,3 +393,17 @@ document.getElementById('screenBtn').addEventListener('click', () => {
   captureScreenNow();
 });
 window.jmc.onScreenHotkey(captureScreenNow);
+
+// ── 💡 IA: las sugerencias de respuesta solo aparecen cuando marcas este botón ──
+function applySuggest() {
+  const on = !!cfg.aiSuggest;
+  document.body.classList.toggle('suggest-on', on);
+  const b = document.getElementById('suggestBtn');
+  b.classList.toggle('on', on);
+  b.textContent = on ? '💡 IA activa' : '💡 IA';
+}
+document.getElementById('suggestBtn').addEventListener('click', async () => {
+  cfg = await window.jmc.setConfig({ aiSuggest: !cfg.aiSuggest });
+  applySuggest();
+});
+window.addEventListener('load', () => setTimeout(applySuggest, 300));

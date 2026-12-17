@@ -118,3 +118,6 @@ body.voice-mode #emergency, body.voice-mode #askForm { display: none !important;
 .line.me .orig .w.said { background: #2f7a47; color: #fff; }
 .line.me.speaking .orig { font-size: 15px; color: #cfe8d6; }
 .line.me.spoken .orig .w.said { background: transparent; color: #9fb8a6; }
+
+#suggestBtn.on { background: #6b5a1e; color: #fff; }
+body:not(.suggest-on) #copilotBox { display: none !important; }
