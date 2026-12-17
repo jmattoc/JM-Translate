@@ -245,7 +245,10 @@ function showAnswer(r) {
   $('copilotKeys').textContent = r.keys ? '🔑 ' + r.keys : '';
   $('copilotEn').textContent = r.en || '';
   $('copilotPron').textContent = r.pron ? '🗣 ' + r.pron : '';
-  $('copilotEs').textContent = r.es || '';
+  // El español viene en tandas («a | b | c»): una línea por tanda, para decir cada una de un tirón.
+  const es = $('copilotEs');
+  es.textContent = '';
+  String(r.es || '').split(/\s*\|\s*/).filter(Boolean).forEach(t => { const d = document.createElement('div'); d.className = 'chunk'; d.textContent = t; es.append(d); });
 }
 
 async function askCopilot(question, context) {

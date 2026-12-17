@@ -121,3 +121,6 @@ body.voice-mode #emergency, body.voice-mode #askForm { display: none !important;
 
 #suggestBtn.on { background: #6b5a1e; color: #fff; }
 body:not(.suggest-on) #copilotBox { display: none !important; }
+
+/* Sugerencia en tandas: cada línea se dice de una vez */
+#copilotEs .chunk { padding: 3px 0 3px 10px; border-left: 3px solid #c9a227; margin: 3px 0; }

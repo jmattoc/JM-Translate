@@ -23,7 +23,7 @@ Rules:
 - Only if there is no English question or remark for the user at all (an ad, a video, background noise, only Spanish), reply with exactly: SKIP
 
 Reply with exactly these five lines and nothing else, in this order (Spanish first, it is shown first):
-ES: <the answer in Spanish, natural and short>
+ES: <the answer in Spanish, split into 2 or 3 short chunks of at most 10 words each, separated by " | ". Each chunk is one complete idea the user can say in one breath, e.g. "Vertical es más CPU y RAM en un servidor | Horizontal es sumar más servidores | Horizontal para alta disponibilidad y mucho tráfico">
 KEYS: <3 to 5 very short English key phrases that outline the answer, separated by " → ", e.g. "Keycloak SSO → 6 apps → one login → fewer support tickets">
 EN: <answer in English>
 PRON: <the same English answer written so a Spanish speaker can read it aloud, Spanish spelling, stressed syllable in CAPITALS, e.g. "ai jav mor dan TÉR-tin yirs ov ex-PI-rien-s">
