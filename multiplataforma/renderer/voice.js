@@ -425,6 +425,7 @@ async function startVoiceNow() {
     window.jmc.voiceAudio(e.data);
   };
   voice.on = true;
+  document.body.classList.toggle('no-suggest', cfg.voiceSuggest === false);
   voice.pttText = [];
   setTalking(false);
   $('pttBtn').classList.toggle('hidden', !pttOn());
@@ -500,6 +501,7 @@ async function loadVoiceSettings() {
   $('voiceTone').checked = cfg.voiceTone !== false;
   $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceStream').checked = cfg.voiceStream !== false;
+  $('voiceSuggest').checked = cfg.voiceSuggest !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
@@ -535,6 +537,7 @@ async function saveVoiceSettings() {
     voiceTone: $('voiceTone').checked,
     voicePTT: $('voicePTT').checked,
     voiceStream: $('voiceStream').checked,
+    voiceSuggest: $('voiceSuggest').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();

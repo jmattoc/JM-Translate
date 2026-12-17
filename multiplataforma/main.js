@@ -36,6 +36,7 @@ const DEFAULTS = {
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
   voicePTT: true,
+  voiceSuggest: true,        // con «Mi voz» encendida, igual mostrar la respuesta sugerida (en español)
   voiceHoldKey: true,        // mantener Option derecha (Alt Gr en Windows) mientras hablas; al soltar, se envía            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla

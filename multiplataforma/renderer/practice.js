@@ -290,6 +290,6 @@ function renderEmergency() {
 function initSay() {
   $('sayBtn').onclick = toggleSay;
   window.jmc.onSayHotkey(toggleSay);
-  renderEmergency();
+  // Las frases rápidas («Más lento», «Pensar»…) ya no se muestran: ocupaban espacio y con «Mi voz» las dices tú.
   if ($('emergencyBtn')) $('emergencyBtn').onclick = () => $('emergency').classList.toggle('hidden');
 }

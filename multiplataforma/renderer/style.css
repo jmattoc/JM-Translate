@@ -18,7 +18,7 @@ button:hover { filter: brightness(1.15); }
 .copilot .hint { font-size: 12px; color: #b8c48a; }
 .copilot .en { font-size: 20px; font-weight: 600; margin-top: 4px; color: #fff; }
 .copilot .es { font-size: 14px; color: #c8c8c8; margin-top: 4px; }
-.hidden { display: none; }
+.hidden { display: none !important; }
 
 .lines { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .line .orig { color: #8a8f99; font-size: 12px; }
@@ -80,7 +80,10 @@ menu.inline { padding: 0; margin: 4px 0; display: flex; gap: 6px; }
 .clone-text { white-space: pre-wrap; background: #222630; padding: 8px; border-radius: 6px; font: 14px/1.5 inherit; }
 
 /* Modo «Mi voz en inglés»: solo lo esencial — subtítulos de lo que te dicen y tus frases en inglés */
-body.voice-mode #copilotBox { display: none !important; }
+body.voice-mode.no-suggest #copilotBox { display: none !important; }
+/* Con «Mi voz», la sugerencia se muestra en español grande (la dices en español y sale en inglés) */
+body.voice-mode #copilotBox .es { font-size: 18px; color: #fff; order: -1; }
+body.voice-mode #copilotBox .en, body.voice-mode #copilotBox .pron, body.voice-mode #copilotBox .copilot-actions, body.voice-mode #copilotBox .keys { display: none; }
 body.voice-mode .voice { font-size: 15px; border: 1px solid #2e6b46; }
 body.voice-mode .ven { font-size: 17px; }
 
