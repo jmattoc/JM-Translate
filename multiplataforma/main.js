@@ -237,11 +237,12 @@ app.whenReady().then(() => {
   ipcMain.handle('voice:sysmic', async (_e, on, hint) => {
     if (!on) { const prev = cfg.sysmicPrevious; setPrev(''); return sysmic.restore(prev, logLine); }
     const r = await sysmic.useVirtual(hint, logLine);
-    if (r.ok && r.previous) setPrev(r.previous);
+    if (r.ok && r.previous && !cfg.sysmicPrevious) setPrev(r.previous); // nunca pisar el que ya estaba guardado
     return r;
   });
-  if (cfg.sysmicPrevious) { const prev = cfg.sysmicPrevious; setPrev(''); sysmic.restore(prev, logLine); } // la última vez se cerró con «Mi voz» activa
-  app.on('will-quit', () => { if (cfg.sysmicPrevious) { sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); } });
+  // Al abrir: si la Mac quedó con el micrófono virtual (la app se cerró con «Mi voz» activa), se devuelve uno real.
+  { const prev = cfg.sysmicPrevious; setPrev(''); sysmic.restore(prev, logLine); }
+  app.on('will-quit', () => { sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); });
   // español → inglés (Claude) → audio (ElevenLabs/OpenAI). Devuelve { en, audio, msAi, msTts }.
   ipcMain.handle('voice:speak', async (_e, spanish, context) => {
     const r = await ai.speakAs(cfg, spanish, context);

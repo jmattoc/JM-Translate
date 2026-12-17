@@ -355,6 +355,12 @@ function togglePtt() {
 }
 
 async function startVoice() {
+  if (voice.starting || voice.on) return; // un doble clic no debe arrancar dos veces
+  voice.starting = true;
+  try { await startVoiceNow(); } finally { voice.starting = false; }
+}
+
+async function startVoiceNow() {
   if (!cfg.anthropicKey) return voiceUi('Falta la clave de Anthropic (Ajustes).', 'error');
   const provider = cfg.ttsProvider || 'elevenlabs';
   if (provider === 'elevenlabs' ? !cfg.elevenKey : !cfg.openaiKey) {

@@ -96,3 +96,10 @@ test('pulsar para hablar: endNow termina la frase sin esperar el silencio', () =
   assert.ok(msgs.some(m => m.type === 'Results' && m.is_final && m.channel.alternatives[0].transcript === 'hola equipo'));
   assert.deepStrictEqual(msgs[msgs.length - 1], { type: 'UtteranceEnd', forced: true });
 });
+
+test('sysmic vuelve a un micrófono real, nunca al virtual', () => {
+  const { pickReal } = require('../sysmic');
+  assert.strictEqual(pickReal(['IdeaShare 2ch', 'Microsoft Teams Audio Device', 'Micrófono de MacBook Pro']), 'Micrófono de MacBook Pro');
+  assert.strictEqual(pickReal(['IdeaShare 2ch', 'Micrófono externo']), 'Micrófono externo');
+  assert.strictEqual(pickReal(['IdeaShare 2ch']), null);
+});
