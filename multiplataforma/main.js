@@ -234,15 +234,25 @@ app.whenReady().then(() => {
   app.on('will-quit', killVoice);
   // Micrófono predeterminado del sistema ↔ micrófono virtual.
   const setPrev = prev => { cfg = { ...cfg, sysmicPrevious: prev || '' }; saveConfig(); };
+  let beatTimer = null;
   ipcMain.handle('voice:sysmic', async (_e, on, hint) => {
-    if (!on) { const prev = cfg.sysmicPrevious; setPrev(''); return sysmic.restore(prev, logLine); }
+    if (!on) {
+      clearInterval(beatTimer); beatTimer = null; sysmic.stopBeat();
+      const prev = cfg.sysmicPrevious; setPrev(''); return sysmic.restore(prev, logLine);
+    }
+    sysmic.beat(); clearInterval(beatTimer); beatTimer = setInterval(sysmic.beat, 10000);
     const r = await sysmic.useVirtual(hint, logLine);
     if (r.ok && r.previous && !cfg.sysmicPrevious) setPrev(r.previous); // nunca pisar el que ya estaba guardado
     return r;
   });
   // Al abrir: si la Mac quedó con el micrófono virtual (la app se cerró con «Mi voz» activa), se devuelve uno real.
-  { const prev = cfg.sysmicPrevious; setPrev(''); sysmic.restore(prev, logLine); }
-  app.on('will-quit', () => { sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); });
+  { const prev = cfg.sysmicPrevious; setPrev(''); sysmic.stopBeat(); sysmic.restore(prev, logLine); }
+  if (process.platform === 'darwin') {
+    sysmic.installGuard(logLine); // vigilante de la Mac: funciona aunque la app se cierre o se cuelgue
+    // Y dentro de la app: con «Mi voz» apagada, el micrófono nunca debe quedarse en el virtual.
+    setInterval(() => { if (!beatTimer) sysmic.restore('', logLine).catch(() => {}); }, 15000);
+  }
+  app.on('will-quit', () => { clearInterval(beatTimer); sysmic.stopBeat(); sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); });
   // español → inglés (Claude) → audio (ElevenLabs/OpenAI). Devuelve { en, audio, msAi, msTts }.
   ipcMain.handle('voice:speak', async (_e, spanish, context) => {
     const r = await ai.speakAs(cfg, spanish, context);

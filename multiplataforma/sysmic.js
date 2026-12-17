@@ -4,6 +4,62 @@
 // macOS: usa SwitchAudioSource (brew install switchaudio-osx). Si falta, lo instala con Homebrew.
 const fs = require('fs');
 const { execFile, execFileSync } = require('child_process');
+const os = require('os');
+const path = require('path');
+
+// «Latido»: mientras «Mi voz» está encendida, la app toca este archivo. Si el micrófono de la Mac queda
+// en el virtual y no hay latido reciente, el vigilante lo devuelve a uno real (aunque la app esté cerrada).
+const GUARD_DIR = path.join(os.homedir(), '.jm-copilot');
+const HEARTBEAT = path.join(GUARD_DIR, 'mivoz.heartbeat');
+const GUARD_SCRIPT = path.join(GUARD_DIR, 'mic-guard.sh');
+const GUARD_LABEL = 'com.jmcopilot.micguard';
+const GUARD_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', GUARD_LABEL + '.plist');
+
+function beat() { try { fs.mkdirSync(GUARD_DIR, { recursive: true }); fs.writeFileSync(HEARTBEAT, String(Date.now())); } catch { /* sin latido */ } }
+function stopBeat() { try { fs.unlinkSync(HEARTBEAT); } catch { /* ya no estaba */ } }
+
+const GUARD_SH = `#!/bin/bash
+# Vigilante de JM Copilot: si el micrófono de la Mac quedó en el virtual sin «Mi voz» encendida, lo devuelve.
+SAS=/opt/homebrew/bin/SwitchAudioSource; [ -x "$SAS" ] || SAS=/usr/local/bin/SwitchAudioSource; [ -x "$SAS" ] || exit 0
+CUR=$("$SAS" -c -t input)
+echo "$CUR" | grep -qiE 'ideashare|blackhole|cable output|vb-audio' || exit 0
+HB="$HOME/.jm-copilot/mivoz.heartbeat"
+if [ -f "$HB" ]; then AGE=$(( $(date +%s) - $(stat -f %m "$HB") )); [ "$AGE" -lt 45 ] && exit 0; fi
+LIST=$("$SAS" -a -t input | grep -viE 'ideashare|blackhole|cable output|vb-audio|teams|zoom|aggregate|agregado')
+REAL=$(echo "$LIST" | grep -iE 'macbook|built-in|integrado' | head -1); [ -z "$REAL" ] && REAL=$(echo "$LIST" | head -1)
+[ -n "$REAL" ] && "$SAS" -s "$REAL" -t input >/dev/null && echo "$(date) devuelto a $REAL" >> "$HOME/.jm-copilot/mic-guard.log"
+`;
+
+const GUARD_PLIST_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${GUARD_LABEL}</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>${GUARD_SCRIPT}</string></array>
+  <key>StartInterval</key><integer>20</integer>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+`;
+
+/** Instala (o actualiza) el vigilante en la Mac: corre cada 20 s, aunque JM Copilot esté cerrado. */
+function installGuard(log = () => {}) {
+  if (process.platform !== 'darwin') return;
+  try {
+    fs.mkdirSync(GUARD_DIR, { recursive: true });
+    fs.mkdirSync(path.dirname(GUARD_PLIST), { recursive: true });
+    const same = (p, c) => { try { return fs.readFileSync(p, 'utf8') === c; } catch { return false; } };
+    const changed = !same(GUARD_SCRIPT, GUARD_SH) || !same(GUARD_PLIST, GUARD_PLIST_XML);
+    if (changed) {
+      fs.writeFileSync(GUARD_SCRIPT, GUARD_SH, { mode: 0o755 });
+      fs.writeFileSync(GUARD_PLIST, GUARD_PLIST_XML);
+    }
+    const uid = process.getuid();
+    let loaded = true;
+    try { execFileSync('/bin/launchctl', ['print', `gui/${uid}/${GUARD_LABEL}`], { stdio: 'ignore' }); } catch { loaded = false; }
+    if (changed && loaded) { try { execFileSync('/bin/launchctl', ['bootout', `gui/${uid}/${GUARD_LABEL}`], { stdio: 'ignore' }); } catch { /* */ } loaded = false; }
+    if (!loaded) execFileSync('/bin/launchctl', ['bootstrap', `gui/${uid}`, GUARD_PLIST], { stdio: 'ignore' });
+    log(`SYSMIC vigilante ${changed || !loaded ? 'instalado' : 'activo'}`);
+  } catch (err) { log('SYSMIC vigilante error ' + err.message); }
+}
 
 const VIRTUAL_RE = /ideashare|blackhole|cable output|vb-audio/i;
 const BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
@@ -91,4 +147,4 @@ function restoreSync(previous) {
   } catch { /* sin cambios */ }
 }
 
-module.exports = { useVirtual, restore, restoreSync, pickVirtual, pickReal, VIRTUAL_RE };
+module.exports = { useVirtual, restore, restoreSync, pickVirtual, pickReal, installGuard, beat, stopBeat, GUARD_SH, VIRTUAL_RE };
