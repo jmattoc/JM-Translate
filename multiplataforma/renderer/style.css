@@ -109,3 +109,9 @@ body.voice-mode #emergency, body.voice-mode #askForm { display: none !important;
 
 /* La última frase no queda pegada al fondo: espacio debajo para leer a media pantalla */
 .lines::after { content: ''; flex: 0 0 22vh; }
+
+/* Tu inglés se resalta palabra por palabra, sobre el mismo texto, mientras suena */
+.line.me .orig .w { border-radius: 3px; padding: 0 1px; transition: background-color .12s, color .12s; }
+.line.me .orig .w.said { background: #2f7a47; color: #fff; }
+.line.me.speaking .orig { font-size: 15px; color: #cfe8d6; }
+.line.me.spoken .orig .w.said { background: transparent; color: #9fb8a6; }

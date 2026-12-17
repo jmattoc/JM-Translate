@@ -34,18 +34,30 @@ function addVoiceLine(es, en, ms) {
   row.className = 'line me';
   const who = document.createElement('div'); who.className = 'who'; who.textContent = 'Tú';
   // Siempre igual: inglés chico arriba, español grande abajo.
-  const b = document.createElement('div'); b.className = 'orig'; b.textContent = en || '…';
+  const b = document.createElement('div'); b.className = 'orig';
+  const words = document.createElement('span'); // el inglés palabra por palabra: se resalta mientras suena
   const c = document.createElement('span'); c.className = 'vms'; c.textContent = ms ? ` ${(ms / 1000).toFixed(1)} s` : '';
-  b.append(c);
+  b.append(words, c);
   const a = document.createElement('div'); a.className = 'tr'; a.textContent = es;
   row.append(who, b, a);
+  let lit = 0;
+  const paint = () => [...words.children].forEach((w, i) => w.classList.toggle('said', i < lit));
+  const setWords = text => {
+    words.textContent = '';
+    (text || '…').split(/\s+/).filter(Boolean).forEach(w => { const sp = document.createElement('span'); sp.className = 'w'; sp.textContent = w; words.append(sp, ' '); });
+    paint();
+  };
+  setWords(en);
   const box = $('lines');
   box.append(row);
   while (box.children.length > 60) box.firstChild.remove();
   box.scrollTop = box.scrollHeight;
   return {
     remove() { row.remove(); },
-    set(enText, total) { b.firstChild.textContent = enText; c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; box.scrollTop = box.scrollHeight; },
+    set(enText, total) { setWords(enText); c.textContent = total ? ` ${(total / 1000).toFixed(1)} s` : ''; box.scrollTop = box.scrollHeight; },
+    // Cuántas palabras ya sonaron: se resaltan sobre el mismo texto, como un karaoke.
+    progress(n) { lit = Math.max(lit, Math.round(n)); paint(); row.classList.add('speaking'); },
+    done() { lit = words.children.length; paint(); row.classList.remove('speaking'); row.classList.add('spoken'); },
   };
 }
 
@@ -164,19 +176,29 @@ function msePlayer(sink, onPlaying) {
     pump();
   }, { once: true });
   setTimeout(() => finish(), 60000); // por si algo se traba, nunca bloquear la cola
-  return { url, done, push(u) { got = true; q.push(u); pump(); }, end() { ended = true; pump(); } };
+  return { url, done, a, isEnded: () => ended, push(u) { got = true; q.push(u); pump(); }, end() { ended = true; pump(); } };
 }
 
-async function playSeg(seg, onPlaying) {
+async function playSeg(seg, onPlaying, onProgress) {
   const players = [msePlayer(cfg.voiceOutput, onPlaying)];
   if (cfg.voiceMonitor && cfg.voiceOutput) players.push(msePlayer('')); // copia por tus audífonos
   const feed = u => players.forEach(p => (u ? p.push(u) : p.end()));
   seg.chunks.forEach(u => players.forEach(p => p.push(u)));
   if (seg.ended) players.forEach(p => p.end()); else seg.subs.add(feed);
   voice.playing++;
+  // Avance: tiempo que lleva sonando / duración (estimada por palabras hasta que llega todo el audio).
+  const main = players[0].a;
+  const nWords = seg.en.split(/\s+/).filter(Boolean).length;
+  const tick = onProgress && setInterval(() => {
+    const est = Math.max(0.8, nWords * 0.36);
+    const dur = Number.isFinite(main.duration) && main.duration > 0 && players[0].isEnded() ? main.duration : Math.max(est, main.currentTime + 0.3);
+    onProgress(Math.min(1, main.currentTime / dur));
+  }, 80);
   try {
     await Promise.all(players.map(p => p.done));
   } finally {
+    clearInterval(tick);
+    if (onProgress) onProgress(1);
     voice.playing--;
     seg.subs.delete(feed);
     players.forEach(p => URL.revokeObjectURL(p.url));
@@ -195,7 +217,7 @@ function sendVoiceStream(text, line, t0, context) {
   window.jmc.voiceSpeakStream(id, text, context).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   voice.queue = voice.queue.then(async () => {
-    let en = '', echo = false, firstPlay = 0, sounded = 0;
+    let en = '', echo = false, firstPlay = 0, sounded = 0, wordsDone = 0;
     for (let i = 0; ; i++) {
       const seg = await waitSeg(job, i);
       if (!seg) break;
@@ -206,7 +228,9 @@ function sendVoiceStream(text, line, t0, context) {
       voice.saidAt.push({ t: Date.now(), en: seg.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
       if (!voice.on) continue;
       if (!firstPlay) firstPlay = Date.now() - t0;
-      await playSeg(seg, () => { if (!sounded) sounded = Date.now() - t0; });
+      const before = wordsDone, segWords = seg.en.split(/\s+/).filter(Boolean).length;
+      await playSeg(seg, () => { if (!sounded) sounded = Date.now() - t0; }, f => line.progress(before + f * segWords));
+      wordsDone += segWords;
       if (seg.error) window.jmc.log('MIVOZ voz error ' + seg.error);
     }
     while (!job.finished) await new Promise(r => job.waiters.push(r));
@@ -216,6 +240,7 @@ function sendVoiceStream(text, line, t0, context) {
     if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
     if (!en) { line.remove(); return; }
     voice.said.push(en);
+    line.done();
     window.jmc.log(`MIVOZ [${text}] => ${en} (ia ${r.msAi} ms, primera frase ${firstPlay} ms, SUENA ${sounded} ms, frases ${r.segs}, total ${Date.now() - t0} ms)`);
     afterPlayback();
   });
