@@ -103,3 +103,11 @@ test('sysmic vuelve a un micrófono real, nunca al virtual', () => {
   assert.strictEqual(pickReal(['IdeaShare 2ch', 'Micrófono externo']), 'Micrófono externo');
   assert.strictEqual(pickReal(['IdeaShare 2ch']), null);
 });
+
+test('sysmic: un nombre ilegible (IdeaShare) no cuenta como micrófono real', () => {
+  const { isRealCurrent } = require('../sysmic');
+  const list = ['Micrófono de MacBook Pro', 'IdeaShare 2ch', 'Microsoft Teams Audio Device'];
+  assert.strictEqual(isRealCurrent('Micrófono de MacBook Pro', list), true);
+  assert.strictEqual(isRealCurrent('PJz??C?N?-', list), false);
+  assert.strictEqual(isRealCurrent('IdeaShare 2ch', list), false);
+});

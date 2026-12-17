@@ -22,10 +22,14 @@ const GUARD_SH = `#!/bin/bash
 # Vigilante de JM Copilot: si el micrófono de la Mac quedó en el virtual sin «Mi voz» encendida, lo devuelve.
 SAS=/opt/homebrew/bin/SwitchAudioSource; [ -x "$SAS" ] || SAS=/usr/local/bin/SwitchAudioSource; [ -x "$SAS" ] || exit 0
 CUR=$("$SAS" -c -t input)
-echo "$CUR" | grep -qiE 'ideashare|blackhole|cable output|vb-audio' || exit 0
+ALL=$("$SAS" -a -t input)
+# IdeaShare devuelve su nombre ilegible: si el actual no es un real de la lista, está trabado en el virtual.
+if ! echo "$CUR" | grep -qiE 'ideashare|blackhole|cable output|vb-audio'; then
+  echo "$ALL" | grep -viE 'ideashare|blackhole|cable output|vb-audio' | grep -qxF "$CUR" && exit 0
+fi
 HB="$HOME/.jm-copilot/mivoz.heartbeat"
 if [ -f "$HB" ]; then AGE=$(( $(date +%s) - $(stat -f %m "$HB") )); [ "$AGE" -lt 45 ] && exit 0; fi
-LIST=$("$SAS" -a -t input | grep -viE 'ideashare|blackhole|cable output|vb-audio|teams|zoom|aggregate|agregado')
+LIST=$(echo "$ALL" | grep -viE 'ideashare|blackhole|cable output|vb-audio|teams|zoom|aggregate|agregado')
 REAL=$(echo "$LIST" | grep -iE 'macbook|built-in|integrado' | head -1); [ -z "$REAL" ] && REAL=$(echo "$LIST" | head -1)
 [ -n "$REAL" ] && "$SAS" -s "$REAL" -t input >/dev/null && echo "$(date) devuelto a $REAL" >> "$HOME/.jm-copilot/mic-guard.log"
 `;
@@ -112,6 +116,9 @@ async function useVirtual(hint, log = () => {}) {
   return { ok: true, previous, virtual };
 }
 
+// ¿El micrófono actual es uno real? IdeaShare a veces devuelve su nombre ilegible: si no está en la lista, no es real.
+const isRealCurrent = (cur, inputs) => !VIRTUAL_RE.test(cur) && inputs.includes(cur);
+
 // Un micrófono real para volver si el guardado ya no existe: el de la Mac primero.
 function pickReal(inputs) {
   const real = inputs.filter(n => !VIRTUAL_RE.test(n) && !/teams|zoom|aggregate|agregado/i.test(n));
@@ -124,8 +131,9 @@ async function restore(previous, log = () => {}) {
   const bin = findBin('SwitchAudioSource');
   if (!bin) return { ok: false, error: 'sin SwitchAudioSource' };
   const cur = (await run(bin, ['-c', '-t', 'input'])).out;
-  if (!VIRTUAL_RE.test(cur) && !previous) return { ok: true }; // ya está en uno real
   const inputs = (await run(bin, ['-a', '-t', 'input'])).out.split('\n').map(s => s.trim()).filter(Boolean);
+  if (isRealCurrent(cur, inputs) && !previous) return { ok: true }; // ya está en uno real
+  if (isRealCurrent(cur, inputs) && cur === previous) return { ok: true };
   const target = (previous && inputs.includes(previous)) ? previous : pickReal(inputs);
   if (!target) return { ok: false, error: 'no hay micrófono real' };
   const r = await run(bin, ['-s', target, '-t', 'input']);
@@ -140,11 +148,11 @@ function restoreSync(previous) {
   if (!bin) return;
   try {
     const sh = args => execFileSync(bin, args, { timeout: 4000, encoding: 'utf8' }).trim();
-    if (!VIRTUAL_RE.test(sh(['-c', '-t', 'input']))) return;
     const inputs = sh(['-a', '-t', 'input']).split('\n').map(s => s.trim()).filter(Boolean);
+    if (isRealCurrent(sh(['-c', '-t', 'input']), inputs)) return;
     const target = (previous && inputs.includes(previous)) ? previous : pickReal(inputs);
     if (target) execFileSync(bin, ['-s', target, '-t', 'input'], { timeout: 4000 });
   } catch { /* sin cambios */ }
 }
 
-module.exports = { useVirtual, restore, restoreSync, pickVirtual, pickReal, installGuard, beat, stopBeat, GUARD_SH, VIRTUAL_RE };
+module.exports = { isRealCurrent, useVirtual, restore, restoreSync, pickVirtual, pickReal, installGuard, beat, stopBeat, GUARD_SH, VIRTUAL_RE };
