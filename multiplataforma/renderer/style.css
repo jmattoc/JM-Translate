@@ -106,3 +106,6 @@ body.voice-mode #emergency, body.voice-mode #askForm { display: none !important;
 .vstate .info { cursor: help; opacity: .7; }
 
 #screenBtn.on { background: #2e6b46; color: #fff; }
+
+/* La última frase no queda pegada al fondo: espacio debajo para leer a media pantalla */
+.lines::after { content: ''; flex: 0 0 22vh; }
