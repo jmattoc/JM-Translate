@@ -5,6 +5,10 @@ const { fetchKeep } = require('./net');
 
 const API_URL = process.env.JMC_ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages';
 
+// En vivo no hay tiempo para que el modelo «piense» antes de responder: Haiku 5.5 lo hace por defecto,
+// tarda más y a veces se gasta el límite sin escribir nada.
+const NO_THINK = { type: 'disabled' };
+
 const COPILOT_RULES = `You are the conversation assistant of a Spanish-speaking software professional in a meeting held in English (work meetings, client calls or job interviews).
 Suggest what they could answer, in their own voice. Their spoken English is basic, so they may say it in Spanish through a translator or read it.
 
@@ -13,16 +17,16 @@ Rules:
 - Technical or general questions (how something works, which approach is better, a concept, a trade-off) are not about the profile: answer them correctly with your own expert knowledge, and link to the candidate's real experience only when the profile supports it.
 - If a TARGET JOB is given, choose the facts from the profile that best match what that job asks for, and use the job's own words for skills when they are true for the candidate.
 - If the profile does not cover it, give an honest short answer (for example, say you have not used that tool but explain the closest experience you have).
-- Simple English (B1 level): short sentences, common words, no idioms. 2 to 4 sentences, at most 60 words.
+- Short and precise: 1 to 3 short sentences, at most 40 words. Lead with the direct answer, then one concrete detail. Simple English (B1 level), common words, no idioms.
 - If the interviewer is not asking anything (small talk, "can you hear me?", sharing screen), give a very short natural reply.
 - If the text mixes Spanish and English, answer the English question in it (usually at the end).
 - Only if there is no English question or remark for the user at all (an ad, a video, background noise, only Spanish), reply with exactly: SKIP
 
-Reply with exactly these five lines and nothing else, in this order:
+Reply with exactly these five lines and nothing else, in this order (Spanish first, it is shown first):
+ES: <the answer in Spanish, natural and short>
 KEYS: <3 to 5 very short English key phrases that outline the answer, separated by " → ", e.g. "Keycloak SSO → 6 apps → one login → fewer support tickets">
 EN: <answer in English>
 PRON: <the same English answer written so a Spanish speaker can read it aloud, Spanish spelling, stressed syllable in CAPITALS, e.g. "ai jav mor dan TÉR-tin yirs ov ex-PI-rien-s">
-ES: <the same answer in Spanish>
 HINT: <3-6 words in Spanish: what they asked>`;
 
 const TRANSLATE_SYSTEM = `Translate what the other person said so the user sees it in both languages:
@@ -106,7 +110,7 @@ function buildCopilotRequest(question, context, profile, model, job, screenJpeg)
     ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: screenJpeg } },
       { type: 'text', text: 'The image is what is on screen right now in the meeting (a shared screen, ticket, diagram or code). Use it only if it helps answer; refer to concrete details from it.\n\n' + user }]
     : user;
-  return { model, max_tokens: 700, system: systemBlocks(COPILOT_RULES, profile, job), messages: [{ role: 'user', content }] };
+  return { model, max_tokens: 900, thinking: NO_THINK, system: systemBlocks(COPILOT_RULES, profile, job), messages: [{ role: 'user', content }] };
 }
 
 // ¿Español o inglés? Cuenta palabras frecuentes de cada idioma (rápido, sin llamar a la IA).
@@ -120,13 +124,13 @@ function looksSpanish(text) {
 
 function buildTranslateRequest(text, model) {
   const target = looksSpanish(text) ? 'English' : 'Latin American Spanish';
-  return { model, max_tokens: 300, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
+  return { model, max_tokens: 300, thinking: NO_THINK, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
 }
 
 function buildVoiceRequest(spanish, context, model) {
   const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
   const user = (recent ? `Recent conversation (for context only, do not translate):\n${recent}\n\n` : '') + `Translate now: ${spanish}`;
-  return { model, max_tokens: 400, system: [{ type: 'text', text: VOICE_RULES + GLOSSARY_BLOCK, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
+  return { model, max_tokens: 400, thinking: NO_THINK, system: [{ type: 'text', text: VOICE_RULES + GLOSSARY_BLOCK, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
 }
 
 function buildPrepRequest(profile, job, model) {
@@ -243,6 +247,7 @@ async function sayInEnglish(cfg, spanish, context, onPartial) {
   const body = {
     model: cfg.model,
     max_tokens: 600,
+    thinking: NO_THINK,
     system: systemBlocks(SAY_RULES, cfg.profile, ''),
     messages: [{ role: 'user', content: (recent ? `The interviewer just said:\n${recent}\n\n` : '') + `I want to say (Spanish): ${spanish}` }],
   };
@@ -309,6 +314,7 @@ async function feedback(cfg, question, model, said) {
   const body = {
     model: cfg.model,
     max_tokens: 600,
+    thinking: NO_THINK,
     system: FEEDBACK_RULES,
     messages: [{ role: 'user', content: `QUESTION: ${question || '(practice)'}\nMODEL: ${model || '(none: judge the answer itself)'}\nSAID: ${said || '(nothing was heard)'}` }],
   };
