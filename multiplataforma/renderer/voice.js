@@ -448,7 +448,7 @@ async function startVoiceNow() {
       ? ` La Mac ya usa «${r.virtual}» como micrófono: en Meet, Teams, WhatsApp o Zoom deja el micrófono en «Predeterminado».`
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
-  const how = pttOn() ? ' Mantén presionada la tecla Command u Option derecha mientras hablas; al soltarla, sale en inglés.' : '';
+  const how = pttOn() ? ' Mantén presionado el botón «Mantén para hablar» mientras hablas; al soltarla, sale en inglés.' : '';
   voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
     `🟢 Mi voz activa${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
 }

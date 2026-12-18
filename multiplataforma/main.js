@@ -38,7 +38,7 @@ const DEFAULTS = {
   voicePTT: true,
   aiSuggest: false,          // «💡 IA»: sugerencias de respuesta solo cuando las activas
   voiceSuggest: true,        // con «Mi voz» encendida, igual mostrar la respuesta sugerida (en español)
-  voiceHoldKey: true,        // mantener Option derecha (Alt Gr en Windows) mientras hablas; al soltar, se envía            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
+  holdKeyHook: false,        // tecla global (Command/Option derecha): APAGADA — en la Mac colgó el teclado y el mouse            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
@@ -328,7 +328,7 @@ app.whenReady().then(() => {
   // En Mac necesita el permiso de Accesibilidad para «Electron» (se pide una sola vez).
   let holdHook = null, holdDown = false, accessAsked = false;
   function startHoldKey() {
-    if (holdHook || cfg.voiceHoldKey === false || cfg.voicePTT === false) return;
+    if (holdHook || cfg.holdKeyHook !== true || cfg.voicePTT === false) return; // desactivada por defecto: colgó la Mac
     if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
       if (!accessAsked) { accessAsked = true; systemPreferences.isTrustedAccessibilityClient(true); logLine('PTT tecla: falta el permiso de Accesibilidad'); }
       setTimeout(startHoldKey, 5000);
