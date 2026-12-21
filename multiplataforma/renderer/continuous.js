@@ -145,6 +145,9 @@ function contSend(text) {
   if (!text || !voice.on || !cont.player) return;
   if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
   if (isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
+  // Tu propia voz en inglés volviendo al micrófono (por los parlantes): es tu voz clonada, así que la huella dice «tú».
+  // Se compara con lo que acabas de decir en inglés y se descarta, si no se repite en bucle («I'm really happy» ×3).
+  if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
   $('voiceInterim').textContent = '';
   const gen = cont.gen, t0 = Date.now();
   // Si el pedazo anterior fue hace poco y no cerró la idea, el nuevo lo continúa.

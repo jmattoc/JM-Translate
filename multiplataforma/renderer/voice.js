@@ -283,7 +283,7 @@ window.isOwnVoiceEcho = text => {
   if (!voice.on && !voice.playing) return false;
   const words = echoWords(text);
   if (words.length < 2) return false;
-  const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 8000).flatMap(s => echoWords(s.en)));
+  const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 12000).flatMap(s => echoWords(s.en)));
   return pool.size > 0 && words.filter(w => pool.has(w)).length / words.length >= 0.6;
 };
 function isEcho(text) {
@@ -331,6 +331,7 @@ function sendVoice(text) {
   clearTimeout(voice.joinTimer);
   if (!text || !voice.on) return;
   if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
+  if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
   $('voiceInterim').textContent = '';
   const t0 = Date.now();
   const line = addVoiceLine(text, '', 0);
