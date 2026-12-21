@@ -192,6 +192,7 @@ async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
   let buf = '';
   let text = '';
   let stop = '';
+  let usageIn = 0, usageOut = 0;
   for await (const chunk of res.body) {
     buf += decoder.decode(chunk, { stream: true });
     let nl;
@@ -204,13 +205,17 @@ async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
       if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
         text += ev.delta.text;
         onText(text);
-      } else if (ev.type === 'message_delta' && ev.delta?.stop_reason) {
-        stop = ev.delta.stop_reason;
+      } else if (ev.type === 'message_start' && ev.message?.usage) {
+        usageIn = (ev.message.usage.input_tokens || 0) + (ev.message.usage.cache_read_input_tokens || 0) + (ev.message.usage.cache_creation_input_tokens || 0);
+      } else if (ev.type === 'message_delta' && (ev.delta?.stop_reason || ev.usage)) {
+        if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+        if (ev.usage?.output_tokens) usageOut = ev.usage.output_tokens;
       } else if (ev.type === 'error') {
         throw new Error(ev.error?.message || 'error de la API');
       }
     }
   }
+  if (module.exports.onUsage) try { module.exports.onUsage({ input: usageIn, output: usageOut }); } catch { /* */ }
   streamClaude.lastStop = stop; // por qué terminó (end_turn, max_tokens, refusal…): sirve para el registro
   return text;
 }
@@ -294,6 +299,20 @@ async function speakAsStream(cfg, spanish, context, onSentence) {
   take(full, true);
   return { en: skip ? '' : cleanVoice(full.replace(/\n+/g, ' ')), ms: Date.now() - t0, skip };
 }
+/** «Mi daily»: lo que hiciste/harás en español → frases cortas en inglés con pronunciación, para leerlas tú. */
+async function daily(cfg, spanish) {
+  const body = {
+    model: cfg.model, max_tokens: 700, thinking: NO_THINK,
+    system: `You prepare a short daily stand-up update in English for a Spanish-speaking software tech lead who will SAY IT HIMSELF.
+Use only what the user wrote; never invent tasks. Simple B1 English, short sentences.
+Reply with lines only, in this format, one line per sentence (3 to 7 lines), Yesterday first, then Today, then Blockers:
+EN: <sentence> || PRON: <same sentence written for a Spanish speaker to read aloud, Spanish spelling, stressed syllable in CAPITALS>${GLOSSARY_BLOCK}`,
+    messages: [{ role: 'user', content: spanish }],
+  };
+  const text = await streamClaude(cfg.anthropicKey, body, () => {}, 20000);
+  return text.split('\n').map(l => l.match(/EN:\s*(.*?)\s*\|\|\s*PRON:\s*(.*)/)).filter(Boolean).map(m => ({ en: m[1].trim(), pron: m[2].trim() }));
+}
+
 const cleanVoice = t => String(t || '').trim().replace(/^["“]|["”]$/g, '').trim();
 
 /** Resumen y consejos después de una entrevista. session: { heard: [texto], answers: [{q, en}] } */
@@ -343,4 +362,4 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, buildVoiceRequest, GLOSSARY, looksSpanish };
+module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };

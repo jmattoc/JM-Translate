@@ -54,6 +54,7 @@ function buildOpenAiRequest(cfg, text) {
 
 /** Texto en inglés → MP3. */
 async function synthesize(cfg, text) {
+  if (module.exports.onChars) try { module.exports.onChars(String(text || '').length); } catch { /* */ }
   const provider = cfg.ttsProvider || 'elevenlabs';
   let req;
   if (provider === 'openai') {
@@ -77,6 +78,7 @@ async function synthesize(cfg, text) {
 /** Igual que synthesize, pero entrega el MP3 por pedazos a medida que se genera (empieza a sonar antes).
  *  onChunk(Uint8Array). Devuelve el MP3 completo. */
 async function synthesizeStream(cfg, text, onChunk) {
+  if (module.exports.onChars) try { module.exports.onChars(String(text || '').length); } catch { /* */ }
   const provider = cfg.ttsProvider || 'elevenlabs';
   let req;
   if (provider === 'openai') {

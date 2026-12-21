@@ -12,6 +12,8 @@
     <button id="startBtn" class="primary">Escuchar</button>
     <span id="status" class="status">Detenido</span>
     <button id="answerNowBtn" title="Pedir la respuesta ya, sin esperar la pausa (Cmd/Ctrl+Option+K)">⚡ Responder</button>
+    <button id="meetingBtn" title="Modo reunión: revisa que todo esté listo y no guarda lo que se dice ni graba la conversación">🛡</button>
+    <span id="recBadge" class="rec-badge hidden" title="Se está grabando la conversación (Ajustes → Mi voz)">⏺ GRABANDO</span>
     <button id="suggestBtn" title="Sugerencias de respuesta por IA: actívalo cuando las quieras">💡 IA</button>
     <button id="screenBtn" title="Ver pantalla: el copiloto usa lo que se comparte (Jira, diagrama, código) por 3 minutos (Cmd/Ctrl+Option+S)">📷</button>
     <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘</button>
@@ -21,6 +23,7 @@
 
   <div class="quick">
     <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
+    <button id="trainOpenBtn" title="Entrenar tu inglés: escucha y repite con tu voz, y prepara tu daily">🎧 Entrenar</button>
     <button id="voiceBtn" title="Hablas en español y te escuchan en inglés, con tu voz (Cmd/Ctrl+Option+V)">🗣 Mi voz en inglés</button>
     <button id="pttBtn" class="ptt hidden" title="Mantén presionada la tecla Command u Option derecha (o este botón) mientras hablas; al soltar, se envía. También: Cmd/Ctrl+Option+B para empezar y otra vez para enviar.">🎙 Mantén para hablar</button>
   </div>
@@ -110,8 +113,35 @@
       <pre id="cloneText" class="clone-text hidden"></pre>
       <label class="check"><input id="autoStart" type="checkbox"> Escuchar al abrir (y reconectar sola si se corta)</label>
       <p class="note">Atajos: mostrar u ocultar la ventana Ctrl+Alt+J (Mac: Cmd+Option+J) · pedir la respuesta ya Ctrl+Alt+K (Mac: Cmd+Option+K) · dilo en español Ctrl+Alt+L (Mac: Cmd+Option+L) · mi voz en inglés Ctrl+Alt+V (Mac: Cmd+Option+V).</p>
+      <h3>Consumo de este mes</h3>
+      <p id="usageInfo" class="note">…</p>
       <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
     </form>
+  </dialog>
+
+  <dialog id="meeting">
+    <h2>🛡 Modo reunión</h2>
+    <p class="note">Con el modo reunión activo no se guarda lo que se dice (solo tiempos y errores) y no se graba la conversación.</p>
+    <div id="meetingChecks" class="checks"></div>
+    <menu><button id="meetingOffBtn" type="button">Desactivar</button><button id="meetingCloseBtn" type="button" class="primary">Listo</button></menu>
+  </dialog>
+
+  <dialog id="trainer">
+    <h2>🎧 Entrenar tu inglés</h2>
+    <p id="trainStats" class="note"></p>
+    <h3>Escucha y repite</h3>
+    <p class="note">Escribe una frase (en español o inglés) o elige una de las que dijiste con «Mi voz». La escuchas con tu voz en inglés y la repites tú.</p>
+    <input id="shadowInput" placeholder="Ej.: Ayer terminé el despliegue en QA" />
+    <div id="shadowRecent" class="shadow-recent"></div>
+    <div class="row"><button id="shadowPlayBtn" type="button">▶ Escuchar con mi voz</button><button id="shadowRecBtn" type="button">🎤 Repetir</button></div>
+    <div id="shadowEn" class="shadow-en"></div>
+    <div id="shadowResult" class="train-result"></div>
+    <h3>Mi daily en inglés</h3>
+    <p class="note">Escribe en español qué hiciste ayer, qué harás hoy y si tienes bloqueos. Te lo dejo en frases cortas para que lo digas tú.</p>
+    <textarea id="dailyInput" rows="3" placeholder="Ayer terminé el login con Keycloak. Hoy reviso los errores de QA. Sin bloqueos."></textarea>
+    <div class="row"><button id="dailyBtn" type="button">Preparar mi daily</button></div>
+    <div id="dailyOut" class="daily-out"></div>
+    <menu><button id="trainCloseBtn" type="button" class="primary">Cerrar</button></menu>
   </dialog>
 
   <dialog id="prep">
@@ -148,5 +178,6 @@
   <script src="app.js"></script>
   <script src="practice.js"></script>
   <script src="voice.js"></script>
+  <script src="trainer.js"></script>
 </body>
 </html>

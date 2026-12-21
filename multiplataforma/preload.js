@@ -44,6 +44,9 @@ contextBridge.exposeInMainWorld('jmc', {
   onPttHold: cb => ipcRenderer.on('ptt:hold', (_e, down) => cb(down)),
   pttStatus: () => ipcRenderer.invoke('ptt:status'),
   voiceEnd: () => ipcRenderer.send('voice:end'),
+  usage: () => ipcRenderer.invoke('usage:get'),
+  meetingCheck: () => ipcRenderer.invoke('meeting:check'),
+  daily: spanish => ipcRenderer.invoke('ai:daily', spanish),
   onStt: (onMessage, onError) => {
     ipcRenderer.on('stt:message', (_e, m) => onMessage(m));
     ipcRenderer.on('stt:error', (_e, err) => onError(err));

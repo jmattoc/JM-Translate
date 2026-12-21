@@ -38,6 +38,8 @@ const DEFAULTS = {
   voicePTT: true,
   aiSuggest: false,          // «💡 IA»: sugerencias de respuesta solo cuando las activas
   voiceSuggest: true,        // con «Mi voz» encendida, igual mostrar la respuesta sugerida (en español)
+  meetingMode: false,        // 🛡 Modo reunión: no guarda lo que se dice ni graba la conversación
+  retentionDays: 7,          // registros y grabaciones se borran solos pasados estos días
   holdKeyHook: false,        // tecla global (Command/Option derecha): APAGADA — en la Mac colgó el teclado y el mouse            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
   voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
@@ -85,8 +87,31 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
+// Una sola ventana de JM Copilot: si se abre otra, se enfoca la que ya estaba.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
+
+// Privacidad: los registros y grabaciones se borran solos pasados N días.
+function cleanupOld(days, logDir) {
+  const cutoff = Date.now() - days * 24 * 3600 * 1000;
+  try {
+    const dir = path.join(app.getPath('documents'), 'JM Copilot');
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f);
+      if (/\.wav$/i.test(f) && fs.statSync(p).mtimeMs < cutoff) fs.unlinkSync(p);
+    }
+  } catch { /* sin carpeta */ }
+  try {
+    const log = path.join(logDir, 'session.log');
+    const iso = new Date(cutoff).toISOString();
+    const kept = fs.readFileSync(log, 'utf8').split('\n').filter(l => l && l.slice(0, 24) >= iso);
+    fs.writeFileSync(log, kept.join('\n') + (kept.length ? '\n' : ''));
+  } catch { /* sin registro */ }
+}
+
 app.whenReady().then(() => {
   loadConfig();
+  cleanupOld(cfg.retentionDays || 7, path.join(__dirname, 'logs'));
 
   // Audio del sistema: getDisplayMedia en la página + 'loopback' aquí (Windows; Mac 14.2+ con permiso de audio).
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
@@ -148,6 +173,11 @@ app.whenReady().then(() => {
   const debugOn = () => fs.existsSync(path.join(__dirname, 'debug.on'));
   const logLine = line => {
     if (!debugOn()) return;
+    // Modo reunión: no se guarda lo que se dice, solo tiempos y errores.
+    if (cfg.meetingMode) {
+      if (/^(OIDO|TRAD|PRONUNCIACION|PRACTICA)\b/.test(line)) return;
+      line = line.replace(/\[[^\]]*\]/g, '[…]').replace(/=> [^(]*/, '=> … ');
+    }
     fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true });
     fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
   };
@@ -184,6 +214,7 @@ app.whenReady().then(() => {
   ipcMain.handle('ai:say', (e, id, spanish, context) =>
     ai.sayInEnglish(cfg, spanish, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }));
   ipcMain.handle('ai:feedback', (_e, question, model, said) => ai.feedback(cfg, question, model, said));
+  ipcMain.handle('ai:daily', (_e, spanish) => ai.daily(cfg, spanish));
   ipcMain.handle('words:compare', (_e, expected, heard) => ai.compareWords(expected, heard));
 
   // ── resumen de la entrevista: se guarda en «Documentos/JM Copilot/» ──
@@ -347,6 +378,46 @@ app.whenReady().then(() => {
   }
   app.on('will-quit', () => { try { if (holdHook) holdHook.stop(); } catch { /* */ } });
   ipcMain.handle('ptt:status', () => ({ ready: !!holdHook, needsPermission: process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false) }));
+
+  // ── Consumo del mes: tokens de Claude y caracteres de voz (se guardan por mes) ──
+  const month = () => new Date().toISOString().slice(0, 7);
+  const bump = (key, n) => {
+    const u = cfg.usage && cfg.usage.month === month() ? { ...cfg.usage } : { month: month(), claudeIn: 0, claudeOut: 0, ttsChars: 0, requests: 0 };
+    u[key] = (u[key] || 0) + n;
+    cfg = { ...cfg, usage: u };
+    clearTimeout(bump.t); bump.t = setTimeout(saveConfig, 2000);
+  };
+  ai.onUsage = u => { bump('claudeIn', u.input || 0); bump('claudeOut', u.output || 0); bump('requests', 1); };
+  tts.onChars = n => bump('ttsChars', n);
+  ipcMain.handle('usage:get', async () => {
+    const out = { usage: cfg.usage && cfg.usage.month === month() ? cfg.usage : { month: month() } };
+    if (cfg.elevenKey) {
+      try {
+        const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': cfg.elevenKey }, signal: AbortSignal.timeout(8000) });
+        if (r.ok) { const j = await r.json(); out.eleven = { used: j.character_count, limit: j.character_limit, tier: j.tier, reset: j.next_character_count_reset_unix }; }
+        else out.eleven = { error: `ElevenLabs ${r.status}` };
+      } catch (err) { out.eleven = { error: err.message }; }
+    }
+    return out;
+  });
+
+  // ── 🛡 Modo reunión: revisa que todo esté listo antes de una reunión real ──
+  ipcMain.handle('meeting:check', async () => {
+    const checks = [];
+    const add = (ok, text) => checks.push({ ok, text });
+    add(!!cfg.anthropicKey, cfg.anthropicKey ? 'Clave de Claude lista' : 'Falta la clave de Claude (Ajustes)');
+    const ttsOk = (cfg.ttsProvider || 'elevenlabs') === 'openai' ? !!cfg.openaiKey : !!cfg.elevenKey;
+    add(ttsOk, ttsOk ? 'Voz (ElevenLabs/OpenAI) lista' : 'Falta la clave de voz (Ajustes → Mi voz)');
+    add(!!cfg.elevenVoicePro, cfg.elevenVoicePro ? 'Usando tu voz profesional' : 'Usando la voz instantánea (no la profesional)');
+    if (process.platform === 'darwin' && beatTimer) add(true, 'Mi voz encendida: el micrófono virtual ya está en uso');
+    else if (process.platform === 'darwin') {
+      const r = await sysmic.useVirtual('', () => {}).catch(err => ({ ok: false, error: err.message }));
+      if (r.ok) { await sysmic.restore(r.previous || '', () => {}); add(true, `Micrófono virtual «${r.virtual}» funciona`); }
+      else add(false, 'Micrófono virtual: ' + (r.error || 'no disponible'));
+    }
+    add(!cfg.voiceRecord, cfg.voiceRecord ? 'La grabación de la conversación está activada' : 'Sin grabar la conversación');
+    return checks;
+  });
 
   // «📷 Ver pantalla»: una foto de la pantalla (JM Copilot no sale en ella) que el copiloto usa por 3 minutos.
   let screenShot = null;

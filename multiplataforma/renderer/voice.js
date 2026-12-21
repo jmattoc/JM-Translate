@@ -63,7 +63,7 @@ function addVoiceLine(es, en, ms) {
 
 // ── Grabación de práctica: mezcla lo que suena en la computadora (el otro) con tu voz en inglés ──
 async function startRecording() {
-  if (!cfg.voiceRecord || voice.rec) return;
+  if (!cfg.voiceRecord || cfg.meetingMode || voice.rec) return;
   const ctx = new AudioContext({ sampleRate: 16000 });
   await ctx.audioWorklet.addModule('pcm-worklet.js');
   const mix = ctx.createGain();
@@ -241,6 +241,7 @@ function sendVoiceStream(text, line, t0, context) {
     if (!en) { line.remove(); return; }
     voice.said.push(en);
     line.done();
+    if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
     window.jmc.log(`MIVOZ [${text}] => ${en} (ia ${r.msAi} ms, primera frase ${firstPlay} ms, SUENA ${sounded} ms, frases ${r.segs}, total ${Date.now() - t0} ms)`);
     afterPlayback();
   });
@@ -327,7 +328,7 @@ function looksEnglish(text) {
 function sendVoice(text) {
   clearTimeout(voice.joinTimer);
   if (!text || !voice.on) return;
-  if (looksEnglish(text)) { window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
+  if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
   $('voiceInterim').textContent = '';
   const t0 = Date.now();
   const line = addVoiceLine(text, '', 0);
@@ -341,6 +342,7 @@ function sendVoice(text) {
     if (r.error) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
     if (!r.en) { line.remove(); return; }
     line.set(r.en, Date.now() - t0);
+    if (window.trackSpeech) { window.trackSpeech('tool', r.en); window.rememberPhrase(r.en); }
     voice.said.push(r.en); voice.saidAt.push({ t: Date.now(), en: r.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
     window.jmc.log(`MIVOZ [${text}] => ${r.en} (ia ${r.msAi} ms, voz ${r.msTts} ms, total ${Date.now() - t0} ms)`);
     if (voice.on) await playVoice(r.audio);
@@ -541,6 +543,7 @@ async function saveVoiceSettings() {
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });
   cfg = await window.jmc.getConfig();
+  if (window.applyMeeting) window.applyMeeting();
 }
 
 async function testVoice() {
