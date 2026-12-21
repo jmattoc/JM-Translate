@@ -507,6 +507,7 @@ async function loadVoiceSettings() {
   $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceStream').checked = cfg.voiceStream !== false;
   $('voiceContinuous').checked = cfg.voiceContinuous !== false;
+  $('hearSpanish').checked = !!cfg.hearSpanish;
   $('voiceBargeIn').checked = cfg.voiceBargeIn !== false;
   $('voiceSuggest').checked = cfg.voiceSuggest !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
@@ -545,6 +546,7 @@ async function saveVoiceSettings() {
     voicePTT: $('voicePTT').checked,
     voiceStream: $('voiceStream').checked,
     voiceContinuous: $('voiceContinuous').checked,
+    hearSpanish: $('hearSpanish').checked,
     voiceBargeIn: $('voiceBargeIn').checked,
     voiceSuggest: $('voiceSuggest').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,

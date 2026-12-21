@@ -124,7 +124,7 @@ function looksSpanish(text) {
 
 function buildTranslateRequest(text, model) {
   const target = looksSpanish(text) ? 'English' : 'Latin American Spanish';
-  return { model, max_tokens: 300, thinking: NO_THINK, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
+  return { model, max_tokens: 300, thinking: NO_THINK, system: [{ type: 'text', text: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
 }
 
 // prev (modo continuo): lo que ya se dijo en inglés de la misma idea. El pedazo nuevo debe continuar desde ahí.
@@ -174,20 +174,50 @@ async function failure(res) {
   return new Error(`La API respondió ${res.status}: ${data?.error?.message || res.statusText}`);
 }
 
-async function callClaude(apiKey, body, timeoutMs = 15000) {
-  const res = await fetchKeep(API_URL, { method: 'POST', headers: headers(apiKey), body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok) throw await failure(res);
-  const data = await res.json();
-  return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+// Pedido «de respaldo»: a veces una respuesta se queda trabada varios segundos (en el registro: 1 de cada 30).
+// Si la primera no responde en hedgeMs, se lanza otra igual y gana la que llegue primero; la otra se cancela.
+async function hedged(run, hedgeMs) {
+  if (!hedgeMs) return run(AbortSignal.timeout(20000), () => true);
+  const ctrls = [];
+  let winner = -1;
+  const launch = i => {
+    const c = new AbortController();
+    ctrls[i] = c;
+    const sig = AbortSignal.any([c.signal, AbortSignal.timeout(15000)]);
+    // claim(): la primera que entrega texto se queda con el pedido; las demás se cancelan.
+    const claim = () => { if (winner === -1) { winner = i; ctrls.forEach((x, j) => { if (j !== i && x) x.abort(); }); } return winner === i; };
+    return run(sig, claim);
+  };
+  return new Promise((resolve, reject) => {
+    let failed = 0, started = 1;
+    const done = i => v => { if (winner === -1 || winner === i) { winner = i; ctrls.forEach((x, j) => { if (j !== i && x) x.abort(); }); clearTimeout(t); resolve(v); } };
+    const fail = i => err => { if (winner === i) return reject(err); if (++failed >= started && winner === -1) { clearTimeout(t); reject(err); } };
+    launch(0).then(done(0), fail(0));
+    const t = setTimeout(() => { if (winner === -1) { started = 2; if (module.exports.onHedge) module.exports.onHedge(); launch(1).then(done(1), fail(1)); } }, hedgeMs);
+  });
+}
+
+async function callClaude(apiKey, body, timeoutMs = 15000, hedgeMs = 0) {
+  return hedged(async (signal) => {
+    const res = await fetchKeep(API_URL, { method: 'POST', headers: headers(apiKey), body: JSON.stringify(body), signal: hedgeMs ? signal : AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) throw await failure(res);
+    const data = await res.json();
+    return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  }, hedgeMs);
 }
 
 /** Streaming: llama a onText con todo el texto recibido hasta ahora, cada vez que llega un trozo. */
-async function streamClaude(apiKey, body, onText, timeoutMs = 20000) {
+async function streamClaude(apiKey, body, onText, timeoutMs = 20000, hedgeMs = 0) {
+  if (hedgeMs) return hedged((signal, claim) => streamOnce(apiKey, body, t => { if (claim()) onText(t); }, signal), hedgeMs);
+  return streamOnce(apiKey, body, onText, AbortSignal.timeout(timeoutMs));
+}
+
+async function streamOnce(apiKey, body, onText, signal) {
   const res = await fetchKeep(API_URL, {
     method: 'POST',
     headers: headers(apiKey),
     body: JSON.stringify({ ...body, stream: true }),
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
   if (!res.ok) throw await failure(res);
   const decoder = new TextDecoder();
@@ -236,7 +266,7 @@ async function copilot(cfg, question, context, onPartial, screenJpeg) {
 }
 
 async function translate(cfg, text) {
-  return (await callClaude(cfg.anthropicKey, buildTranslateRequest(text, cfg.model), 10000)).trim();
+  return (await callClaude(cfg.anthropicKey, buildTranslateRequest(text, cfg.model), 10000, 1800)).trim();
 }
 
 /** Prepara las 30 preguntas más probables para la oferta, con respuesta y pronunciación. */
@@ -297,7 +327,7 @@ async function speakAsStream(cfg, spanish, context, onSentence, prev) {
     sent += upto;
     if (final && cleanVoice(text.slice(sent))) { onSentence(cleanVoice(text.slice(sent))); sent = text.length; }
   };
-  const full = await streamClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model, prev), t => take(t, false), 10000);
+  const full = await streamClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model, prev), t => take(t, false), 10000, 1500);
   take(full, true);
   return { en: skip ? '' : cleanVoice(full.replace(/\n+/g, ' ')), ms: Date.now() - t0, skip };
 }

@@ -204,6 +204,7 @@ window.onOtherSpeech = text => {
   const words = String(text || '').trim().split(/\s+/).filter(w => w.length > 1);
   if (words.length < 2) return;                              // un «ajá» o ruido no interrumpe
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) return; // es tu propia voz en inglés volviendo
+  if (window.isEsEcho && window.isEsEcho(text)) return;            // es la voz en español de tus audífonos
   cont.gen++;
   cont.player.fadeStop();
   clearTimeout(cont.timer);
@@ -212,4 +213,41 @@ window.onOtherSpeech = text => {
   window.jmc.log(`MIVOZ continuo: el otro habla, me callo [${text}]`);
   voiceUi('✋ Te interrumpieron: tu voz se calló para escuchar.', 'live', '✋ Escuchando al otro');
   setTimeout(() => { if (voice.on) voiceUi('🟢 Modo continuo: habla con naturalidad.', 'live', '🟢 Mi voz · continuo'); }, 2500);
+};
+
+// ── «Escuchar al otro en español» (opcional, apagado por defecto) ──
+// Lo que dice el otro, ya traducido, suena en tus audífonos con una voz estándar, sin huecos entre frases.
+// Nunca va al micrófono virtual: la reunión no lo escucha.
+const es = { player: null, seq: 0, queue: Promise.resolve(), jobs: new Map(), said: [] };
+window.jmc.onEsAudio((ch, d) => {
+  const job = es.jobs.get(d.id);
+  if (!job) return;
+  if (ch === 'es:audio') { const u = new Uint8Array(d.buf); job.chunks.push(u); job.subs.forEach(f => f(u)); }
+  else { job.ended = true; if (d.error) window.jmc.log('ES voz error ' + d.error); job.subs.forEach(f => f(null)); }
+});
+window.sayEs = async text => {
+  if (!cfg.hearSpanish || typeof AudioContext === 'undefined') return;
+  if (!es.player) { es.player = new PcmPlayer(['']); await es.player.start(); }
+  const id = ++es.seq;
+  const job = { chunks: [], ended: false, subs: new Set() };
+  es.jobs.set(id, job);
+  es.said.push({ t: Date.now(), words: echoWords(text) }); if (es.said.length > 10) es.said.shift();
+  window.jmc.voiceSayEs(id, text).catch(err => window.jmc.log('ES voz error ' + err.message));
+  es.queue = es.queue.then(() => new Promise(resolve => {
+    const f = u => { if (u === null) { job.subs.delete(f); es.jobs.delete(id); return resolve(); } if (es.player) es.player.push(u); };
+    job.chunks.forEach(u => f(u));
+    if (job.ended) { es.jobs.delete(id); return resolve(); }
+    job.subs.add(f);
+    setTimeout(resolve, 20000); // nunca trabar la cola
+  }));
+};
+// La voz en español sale por tus audífonos y el audio de la computadora la vuelve a captar: no es el otro hablando.
+window.isEsEcho = text => {
+  const busy = es.player && es.player.backlog() > 0;
+  const recent = es.said.filter(s => Date.now() - s.t < (busy ? 15000 : 4000));
+  if (!recent.length) return false;
+  const words = echoWords(text);
+  if (words.length < 2) return busy;
+  const pool = new Set(recent.flatMap(s => s.words));
+  return words.filter(w => pool.has(w)).length / words.length >= 0.5;
 };

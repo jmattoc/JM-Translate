@@ -27,7 +27,7 @@ function buildElevenRequest(cfg, text) {
       body: JSON.stringify({
         text,
         model_id: model,
-        language_code: 'en',
+        language_code: cfg.ttsLang || 'en',
         voice_settings: { stability: 0.5, similarity_boost: 0.85, speed: cfg.voiceSpeed || 1.0 },
       }),
     },

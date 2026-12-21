@@ -195,7 +195,7 @@ function onDeepgram(msg) {
   if (speaking) return;
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') { $('interim').textContent = ev.text; if (window.noteSystemAudio) window.noteSystemAudio(ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); }
-    else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
+    else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } if (window.isEsEcho && window.isEsEcho(ev.text)) { window.jmc.log('OIDO (voz en español, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
     else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
   }
 }
@@ -231,6 +231,7 @@ function addLine(original) {
       tr.textContent = es && es.trim() ? es : '';
       // Siempre igual: inglés chico arriba, español grande abajo (si el original era español, se invierten).
       if (es && isSpanishText(original)) { orig.textContent = es; tr.textContent = original; }
+      else if (es && es.trim() && cfg.hearSpanish && window.sayEs) window.sayEs(es.trim()); // opcional: oírlo en español
     })
     .catch(err => { tr.textContent = '(sin traducción: ' + err.message + ')'; });
 }

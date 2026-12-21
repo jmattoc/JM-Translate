@@ -140,3 +140,23 @@ test('modo continuo: ElevenLabs y OpenAI entregan PCM crudo (sin huecos entre pe
   delete require.cache[require.resolve('../tts')];
   void tts;
 });
+
+test('pedido de respaldo: si la IA se traba, gana el segundo pedido', async () => {
+  let n = 0;
+  const s = await server((req, res) => {
+    const me = ++n;
+    let b = ''; req.on('data', c => (b += c)); req.on('end', () => {
+      const reply = () => { if (res.destroyed) return; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ content: [{ type: 'text', text: 'pedido ' + me }] })); };
+      if (me === 1) setTimeout(reply, 3000); else reply(); // el primero se traba 3 s
+    });
+  });
+  process.env.JMC_ANTHROPIC_URL = `http://127.0.0.1:${s.address().port}/v1/messages`;
+  delete require.cache[require.resolve('../ai')];
+  const ai2 = require('../ai');
+  const t0 = Date.now();
+  const out = await ai2.translate({ anthropicKey: 'k', model: 'm' }, 'hello there friend');
+  assert.strictEqual(out, 'pedido 2');
+  assert.ok(Date.now() - t0 < 2800, 'no esperó al pedido trabado');
+  s.closeAllConnections(); s.close();
+  delete require.cache[require.resolve('../ai')];
+});

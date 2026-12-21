@@ -35,6 +35,7 @@ const DEFAULTS = {
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
+  hearSpanish: false,        // escuchar en tus audífonos, en español, lo que dice el otro (además de los subtítulos). Apagado por defecto
   voiceBargeIn: true,        // en modo continuo, tu voz traducida se calla si la otra persona empieza a hablar
   voiceContinuous: true,     // modo continuo: traduce por pedazos que se entienden solos, audio seguido sin huecos, se calla si el otro habla
   voicePTT: true,
@@ -148,8 +149,13 @@ app.whenReady().then(() => {
   let worker = null;
   const killWorker = () => { if (worker) { try { worker.kill(); } catch { /* ya cerrado */ } worker = null; } };
   ipcMain.handle('stt:local-available', () => modelsReady(MODELS_DIR));
+  // Mientras escuchas la reunión, las conexiones con la IA se mantienen abiertas: los subtítulos no pagan el «apretón de manos».
+  let sttWarm = null;
   ipcMain.handle('stt:start', e => new Promise(resolve => {
     killWorker();
+    net.warm(cfg);
+    clearInterval(sttWarm);
+    sttWarm = setInterval(() => { if (worker) net.warm(cfg); else clearInterval(sttWarm); }, 45000);
     if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz: abre «Iniciar JM Copilot» para descargarlos.' });
     const sender = e.sender;
     worker = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-voz' });
@@ -341,6 +347,15 @@ app.whenReady().then(() => {
       }
     } catch { /* sin red: se usa la voz que ya había */ }
   }
+  // «Escuchar al otro en español»: lo que dice el otro, ya traducido, en una voz estándar por tus audífonos (nunca tu voz clonada).
+  ipcMain.handle('voice:sayEs', async (e, id, text) => {
+    const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
+    const esCfg = { ...cfg, ttsLang: 'es', elevenVoiceId: cfg.esVoiceId || tts.ELEVEN_DEFAULT_VOICE, elevenVoicePro: false, elevenModel: 'eleven_flash_v2_5', voiceSpeed: 1.1 };
+    try {
+      await tts.synthesizeStream(esCfg, text, u => send('es:audio', { buf: u }), { pcm: true });
+      send('es:end', {});
+    } catch (err) { send('es:end', { error: err.message }); }
+  });
   ipcMain.handle('voice:tts', async (_e, text) => { await ensureClonedVoice(); return tts.synthesize(cfg, text); });
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
@@ -360,6 +375,7 @@ app.whenReady().then(() => {
   app.on('will-quit', () => phone.stop());
   if (cfg.phone) applyPhone();
 
+  ai.onHedge = () => logLine('IA lenta: se lanzó un pedido de respaldo');
   ipcMain.handle('ai:translate', (_e, text) => ai.translate(cfg, text));
   // Mantener para hablar: Option derecha (Mac) o Alt Gr (Windows), desde cualquier app. Al soltar, se envía.
   // En Mac necesita el permiso de Accesibilidad para «Electron» (se pide una sola vez).
