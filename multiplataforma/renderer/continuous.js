@@ -87,6 +87,20 @@ async function contStart() {
   window.jmc.log('MIVOZ continuo listo (' + sinks.length + ' salida' + (sinks.length > 1 ? 's' : '') + ')');
 }
 
+/** Cambiaste algo en Ajustes con «Mi voz» encendida (p. ej. «Escucharme en mis audífonos»): se aplica al instante. */
+async function contApplySettings() {
+  if (!contOn() || !voice.on || !cont.player) return;
+  const want = cfg.voiceMonitor && cfg.voiceOutput ? 2 : 1;
+  if (cont.player.outs.length === want) return;
+  const sinks = [cfg.voiceOutput || ''];
+  if (want === 2) sinks.push('');
+  const old = cont.player;
+  cont.player = new PcmPlayer(sinks);
+  await cont.player.start();
+  old.close();
+  window.jmc.log('MIVOZ continuo: salidas cambiadas (' + sinks.length + ')');
+}
+
 function contStop() {
   clearTimeout(cont.timer);
   clearInterval(cont.tick);

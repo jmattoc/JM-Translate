@@ -557,6 +557,7 @@ async function saveVoiceSettings() {
   });
   cfg = await window.jmc.getConfig();
   if (window.applyMeeting) window.applyMeeting();
+  if (typeof contApplySettings === 'function') contApplySettings().catch(err => window.jmc.log('MIVOZ ajustes ' + err.message));
 }
 
 async function testVoice() {
