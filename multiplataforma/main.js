@@ -274,14 +274,36 @@ app.whenReady().then(() => {
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
     w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, ...myVoiceOpts() } : myVoiceOpts() });
   }));
+  // El reconocedor de tu voz (~26 MB) se baja solo la primera vez, sin depender del lanzador.
+  let spkDownload = null;
+  function ensureSpeakerModel() {
+    const lst = require('./local-stt');
+    if (lst.VoicePrint.ready(MODELS_DIR)) return Promise.resolve(true);
+    if (spkDownload) return spkDownload;
+    const url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/' + lst.SPEAKER_MODEL;
+    const dest = path.join(MODELS_DIR, lst.SPEAKER_MODEL);
+    logLine('MIVOZ descargando el reconocedor de tu voz…');
+    spkDownload = fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(180000) })
+      .then(async r => {
+        if (!r.ok) throw new Error('descarga ' + r.status);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (buf.length < 1000000) throw new Error('archivo incompleto');
+        fs.mkdirSync(MODELS_DIR, { recursive: true });
+        fs.writeFileSync(dest + '.part', buf); fs.renameSync(dest + '.part', dest);
+        logLine('MIVOZ reconocedor de voz listo'); return true;
+      })
+      .catch(err => { logLine('MIVOZ no pude bajar el reconocedor de voz: ' + err.message); spkDownload = null; return false; });
+    return spkDownload;
+  }
+  setTimeout(() => ensureSpeakerModel(), 5000);
   function myVoiceOpts() {
     if (cfg.onlyMyVoice === false || !cfg.voicePrint) return {};
     if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) { logLine('MIVOZ falta el modelo de huella de voz: abre «Iniciar JM Copilot» para descargarlo'); return {}; }
     return { voicePrint: cfg.voicePrint, minScore: cfg.myVoiceScore || 0.5 };
   }
   // Registrar tu huella de voz (Ajustes → «Registrar mi voz»).
-  ipcMain.handle('voice:enroll', (_e, buf) => new Promise(resolve => {
-    if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) return resolve({ ok: false, error: 'Falta el modelo de huella de voz: cierra y abre con «Iniciar JM Copilot» para descargarlo.' });
+  ipcMain.handle('voice:enroll', async (_e, buf) => (await ensureSpeakerModel()) ? enroll(buf) : { ok: false, error: 'No pude bajar el reconocedor de voz (revisa internet y vuelve a intentar).' });
+  const enroll = buf => new Promise(resolve => {
     const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-huella' });
     const done = r => { try { w.kill(); } catch { /* */ } resolve(r); };
     w.on('message', m => {
@@ -293,7 +315,7 @@ app.whenReady().then(() => {
     });
     w.on('exit', () => resolve({ ok: false, error: 'el motor se cerró' }));
     w.postMessage({ type: 'enroll', id: 1, buf, modelsDir: MODELS_DIR });
-  }));
+  });
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);
   ipcMain.on('voice:end', () => { if (voiceWorker) voiceWorker.postMessage({ type: 'end' }); });
