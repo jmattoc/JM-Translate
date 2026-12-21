@@ -68,6 +68,7 @@ class LocalStt {
     this.firstInterim = Math.round(RATE * (opts.firstInterim || 1.0));
     this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
     // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
+    this.passNonSpeech = !!opts.passNonSpeech; // «Que mi risa pase tal cual»
     this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
     this.minScore = opts.minScore || 0.38; // medido 20 dic: tu voz real 0.42–0.49, otras voces (TV) 0.14–0.33
     this.print = null;
@@ -166,6 +167,17 @@ class LocalStt {
       this.sinceInterim = 0;
       this.interimCount = 0;
       const text = this.decode(seg.samples);
+      // Risa o sonido sin palabras, tuyo: se manda tu audio real (16 kHz) para que pase tal cual, sin traducir.
+      if (this.passNonSpeech && isNonSpeech(text)) {
+        const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
+        const who = this.isMe(seg.samples);
+        if (secs >= 0.3 && secs <= 5 && p.db > -42 && (!who || who.me)) {
+          const pcm = new Int16Array(seg.samples.length);
+          for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(seg.samples[i] * 32767)));
+          this.onMessage({ type: 'NonSpeech', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score, pcm });
+        }
+        continue;
+      }
       if (text) {
         const who = this.isMe(seg.samples);
         if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score }); continue; } // otra voz: no se traduce
@@ -177,6 +189,16 @@ class LocalStt {
   }
 }
 
+/**
+ * ¿Es un sonido sin palabras (risa, «mmm», «ah», suspiro)? Esos no se traducen: pasan con tu voz real.
+ * text vacío o solo «ja», «jaja», «haha», «mm», «ah», «oh»… cuenta como tal.
+ */
+const NONSPEECH = /^(?:(?:j[aeiou]){1,}|(?:h[aeiou]){1,}|m+h?m*|h?m+|a+h*|o+h*|e+h*|u+h*|uh+m*|um+|ay+|wow)$/;
+function isNonSpeech(text) {
+  const words = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.every(w => NONSPEECH.test(w));
+}
+
 function concat(chunks, len) {
   const out = new Float32Array(len);
   let o = 0;
@@ -184,4 +206,4 @@ function concat(chunks, len) {
   return out;
 }
 
-module.exports = { LocalStt, VoicePrint, cosine, prosody, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };
+module.exports = { LocalStt, VoicePrint, cosine, prosody, isNonSpeech, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };

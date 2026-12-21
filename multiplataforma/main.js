@@ -52,7 +52,8 @@ const DEFAULTS = {
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
   voiceTone2: 'calm',
-  voiceProsody: true,        // tu voz en inglés acompaña tu forma de hablar (más rápido/lento, más calmado/expresivo)        // tono de tu voz clonada: calm (predeterminado), normal, expressive
+  voiceProsody: true,
+  voicePassLaugh: true,      // tu risa (y «mmm», «ah») pasa con tu voz real, sin traducir        // tu voz en inglés acompaña tu forma de hablar (más rápido/lento, más calmado/expresivo)        // tono de tu voz clonada: calm (predeterminado), normal, expressive
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -274,7 +275,7 @@ app.whenReady().then(() => {
       if (voiceWorker === w) voiceWorker = null;
     });
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
-    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, ...myVoiceOpts() } : myVoiceOpts() });
+    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts() });
   }));
   // El reconocedor de tu voz (~26 MB) se baja solo la primera vez, sin depender del lanzador.
   let spkDownload = null;

@@ -51,6 +51,21 @@ class PcmPlayer {
     }
     return f32;
   }
+  /** Audio ya en números (-1..1) a cualquier frecuencia: tu risa real a 16 kHz. Va a la misma cola, sin huecos. */
+  pushFloat(f32, rate) {
+    for (const o of this.outs) {
+      const buf = o.ctx.createBuffer(1, f32.length, rate);
+      buf.copyToChannel(f32, 0);
+      const src = o.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(o.gain);
+      const at = Math.max(o.ctx.currentTime + 0.04, o.next);
+      src.start(at);
+      o.next = at + buf.duration;
+      o.srcs.add(src);
+      src.onended = () => o.srcs.delete(src);
+    }
+  }
   /** Segundos que faltan por sonar. */
   backlog() { const o = this.outs[0]; return o ? Math.max(0, o.next - o.ctx.currentTime) : 0; }
   /** Baja el volumen suavecito y corta todo lo que faltaba (la otra persona empezó a hablar). */
@@ -115,6 +130,7 @@ function contStop() {
 
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
+  if (m.type === 'NonSpeech') return contPassLaugh(m);
   if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
   if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
   if (m.type !== 'Results') return;
@@ -196,6 +212,19 @@ function contSend(text) {
     if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
     window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''})`);
   });
+}
+
+/** Te reíste (o «mmm», «ah»): pasa tu audio real, sin traducir, en la misma cola que tu voz en inglés. */
+function contPassLaugh(m) {
+  if (cfg.voicePassLaugh === false || !voice.on || !cont.player || !m.pcm) return;
+  // Mientras suena tu inglés (o justo después), lo que entra puede ser tu propio audio volviendo por los parlantes: no se pasa.
+  if (cont.player.backlog() > 0.05 || Date.now() - (cont.laughEnd || 0) < 1200) { window.jmc.log(`MIVOZ risa omitida (estaba sonando audio) ${m.secs}s`); return; }
+  const i16 = m.pcm instanceof Int16Array ? m.pcm : new Int16Array(m.pcm);
+  const f32 = new Float32Array(i16.length);
+  for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+  cont.player.pushFloat(f32, 16000);
+  cont.laughEnd = Date.now() + Math.round(m.secs * 1000);
+  window.jmc.log(`MIVOZ risa/sonido pasa con tu voz real (${m.secs}s, ${m.db} dB${m.score !== undefined && m.score !== null ? ', tu voz ' + m.score : ''})`);
 }
 
 /** Pasa el audio de un pedazo al reproductor a medida que llega. Termina cuando llegó todo. */

@@ -251,3 +251,11 @@ test('medir cómo hablaste: palabras por segundo y volumen', () => {
   assert.strictEqual(p.db, -20);
   assert.strictEqual(p.secs, 2);
 });
+
+test('risa y sonidos sin palabras: pasan tal cual, no se traducen', () => {
+  const { isNonSpeech } = require('../local-stt');
+  for (const t of ['', 'jajaja', 'Jaja, ja.', 'haha', 'Ha ha ha!', 'mmm', 'Hmm.', 'ah', 'Oh.', 'eh', 'jejeje', 'mhm'])
+    assert.ok(isNonSpeech(t), 'debería pasar: ' + t);
+  for (const t of ['ja, está bien', 'hola', 'oh, qué bueno', 'ya', 'hay que ver', 'me', 'mal'])
+    assert.ok(!isNonSpeech(t), 'debería traducirse: ' + t);
+});
