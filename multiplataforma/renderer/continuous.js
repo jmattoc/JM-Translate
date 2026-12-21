@@ -120,6 +120,7 @@ function onContMessage(m) {
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
   if (!text) return;
+  if (m.is_final && m.score !== undefined) window.jmc.log(`MIVOZ tu voz (${m.score})`);
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
     // Hablas seguido sin pausa: lo que ya es seguro sale a traducir ahora, sin esperar a que pares.

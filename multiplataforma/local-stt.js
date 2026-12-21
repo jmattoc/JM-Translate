@@ -59,7 +59,7 @@ class LocalStt {
     this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
     // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
     this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
-    this.minScore = opts.minScore || 0.5;
+    this.minScore = opts.minScore || 0.38; // medido 20 dic: tu voz real 0.42–0.49, otras voces (TV) 0.14–0.33
     this.print = null;
     if (this.myPrint) { try { this.print = new VoicePrint(modelsDir, sherpa); } catch (err) { this.myPrint = null; this.printError = err.message; } }
     this.interimCount = 0;
