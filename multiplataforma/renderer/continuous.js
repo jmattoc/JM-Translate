@@ -9,7 +9,7 @@
 // Usa funciones de voice.js (voice, addVoiceLine, isEcho, looksEnglish, onVoiceStream, waitSeg, streamJobs, voiceUi).
 
 const contOn = () => cfg.voiceContinuous !== false && typeof AudioContext !== 'undefined';
-const cont = { chunker: new ContinuousChunker(), timer: null, gen: 0, prevEn: '', prevAt: 0, player: null, rec: null, tick: null };
+const cont = { early: new EarlyCommit(), chunker: new ContinuousChunker(), timer: null, gen: 0, prevEn: '', prevAt: 0, player: null, rec: null, tick: null };
 const CONT_WAIT_MS = 700;      // si el pedazo quedó colgando («el servidor que…»), espera esto por si sigues
 const CONT_PCM_RATE = 24000;    // igual que tts.PCM_RATE
 
@@ -92,6 +92,7 @@ function contStop() {
   clearInterval(cont.tick);
   cont.gen++;
   cont.chunker.flush();
+  cont.early.reset();
   if (cont.player) cont.player.close();
   cont.player = null;
   cont.rec = null;
@@ -102,9 +103,17 @@ function contStop() {
 function onContMessage(m) {
   if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
   if (m.type !== 'Results') return;
-  const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
+  let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
   if (!text) return;
-  if (!m.is_final) { $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text; return; }
+  if (!m.is_final) {
+    $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
+    // Hablas seguido sin pausa: lo que ya es seguro sale a traducir ahora, sin esperar a que pares.
+    const early = cont.early.interim(text);
+    if (early) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + early : early); }
+    return;
+  }
+  text = cont.early.final(text);
+  if (!text) return;
   clearTimeout(cont.timer);
   const ready = cont.chunker.add(text);
   if (ready) return contSend(ready);
@@ -209,6 +218,7 @@ window.onOtherSpeech = text => {
   cont.player.fadeStop();
   clearTimeout(cont.timer);
   cont.chunker.flush();
+  cont.early.reset();
   cont.prevEn = '';
   window.jmc.log(`MIVOZ continuo: el otro habla, me callo [${text}]`);
   voiceUi('✋ Te interrumpieron: tu voz se calló para escuchar.', 'live', '✋ Escuchando al otro');

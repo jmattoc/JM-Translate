@@ -35,6 +35,7 @@ class LocalStt {
     const p = modelPaths(modelsDir);
     this.onMessage = onMessage;
     this.firstInterim = Math.round(RATE * (opts.firstInterim || 1.0));
+    this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
     this.interimCount = 0;
     this.recognizer = new sherpa.OfflineRecognizer({
       featConfig: { sampleRate: RATE, featureDim: 80 },
@@ -90,7 +91,7 @@ class LocalStt {
     }
     this.pending = all.slice(off);
 
-    if (this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? INTERIM_EVERY : this.firstInterim)) {
+    if (this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
       const text = this.decode(concat(this.speech, this.speechLen));

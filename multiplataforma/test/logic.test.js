@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { TranscriptState, SentenceJoiner, ContinuousChunker, deepgramUrl } = require('../renderer/transcript.js');
+const { TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl } = require('../renderer/transcript.js');
 
 const res = (text, is_final, speech_final = false) => ({ type: 'Results', is_final, speech_final, channel: { alternatives: [{ transcript: text }] } });
 
@@ -195,4 +195,16 @@ test('modo continuo: envía cada pedazo que se entiende solo, espera si queda co
   assert.ok(!ContinuousChunker.dangling('pero,'));
   const long = new ContinuousChunker(4, 6);
   assert.strictEqual(long.add('uno dos tres cuatro cinco de'), 'uno dos tres cuatro cinco de'); // tope de palabras
+});
+
+test('modo continuo: envía temprano lo seguro mientras sigues hablando, y al final solo lo que faltaba', () => {
+  const e = new EarlyCommit();
+  assert.strictEqual(e.interim('ayer en la noche configuramos'), null);                 // primera vez: nada es seguro aún
+  assert.strictEqual(e.interim('ayer en la noche configuramos el servidor de'), 'ayer en la noche configuramos'); // repetido = seguro
+  assert.strictEqual(e.interim('ayer en la noche configuramos el servidor de producción y'), null); // poco nuevo
+  assert.strictEqual(e.final('Ayer en la noche configuramos el servidor de producción y no respondía.'), 'el servidor de producción y no respondía.');
+  assert.strictEqual(e.final('Hola a todos.'), 'Hola a todos.');                        // sin envío temprano: todo
+  const d = new EarlyCommit();
+  d.interim('les comento que el despliegue de');
+  assert.strictEqual(d.interim('les comento que el despliegue de hoy salió bien'), 'les comento que el despliegue'); // no deja «de» colgando
 });

@@ -270,7 +270,7 @@ app.whenReady().then(() => {
       if (voiceWorker === w) voiceWorker = null;
     });
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
-    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5 } : {} });
+    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5 } : {} });
   }));
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);

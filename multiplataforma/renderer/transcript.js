@@ -120,4 +120,43 @@ class ContinuousChunker {
   get pending() { return this.buf; }
 }
 
-if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, ContinuousChunker, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * Envío temprano (modo continuo): mientras sigues hablando sin pausa, el texto provisional se repite cada 0.5 s.
+ * Las palabras que salen iguales dos veces seguidas ya son seguras: si son varias y no dejan la idea colgando,
+ * se envían a traducir sin esperar a que hagas una pausa. Las últimas palabras siempre esperan (pueden cambiar).
+ * Al llegar el texto final de ese tramo, solo se envía lo que faltaba.
+ */
+class EarlyCommit {
+  constructor(minNew = 5, hold = 2) { this.minNew = minNew; this.hold = hold; this.reset(); }
+  reset() { this.sent = 0; this.last = []; this.sentWords = []; }
+  interim(text) {
+    const w = String(text || '').trim().split(/\s+/).filter(Boolean);
+    let k = 0;
+    while (k < w.length && k < this.last.length && strip(w[k]) === strip(this.last[k])) k++;
+    this.last = w;
+    let end = Math.min(k, w.length - this.hold);
+    if (end - this.sent < this.minNew) return null;
+    while (end > this.sent && ContinuousChunker.dangling(w.slice(this.sent, end).join(' '))) end--;
+    if (end - this.sent < this.minNew) return null;
+    const out = w.slice(this.sent, end).join(' ');
+    this.sentWords = w.slice(0, end);
+    this.sent = end;
+    return out;
+  }
+  /** Texto final del tramo: devuelve solo lo que todavía no se envió (o null). */
+  final(text) {
+    const w = String(text || '').trim().split(/\s+/).filter(Boolean);
+    let cut = 0;
+    if (this.sent) {
+      cut = this.sent;
+      const lastSent = strip(this.sentWords[this.sentWords.length - 1]);
+      // el texto final puede tener una palabra más o menos que el provisional: se busca dónde quedó lo enviado
+      for (const d of [0, 1, -1, 2, -2]) { const i = this.sent + d; if (i > 0 && i <= w.length && strip(w[i - 1]) === lastSent) { cut = i; break; } }
+    }
+    this.reset();
+    const rest = w.slice(cut).join(' ');
+    return rest || null;
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
