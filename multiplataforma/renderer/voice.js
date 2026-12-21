@@ -603,7 +603,8 @@ async function toggleClone() {
 // «Registrar mi voz»: 20 s hablando normal. Después, solo tu voz se traduce (lo de otras personas se ignora).
 async function toggleEnroll() {
   if (!voice.enrollRec) {
-    try { voice.enrollRec = await recordMic(); } catch (err) { $('enrollInfo').textContent = 'Micrófono: ' + err.message; return; }
+    try { voice.enrollRec = await recordMic(); } catch (err) { window.jmc.log('MIVOZ registrar mi voz: micrófono ' + err.message); $('enrollInfo').textContent = 'Micrófono: ' + err.message; return; }
+    window.jmc.log('MIVOZ registrar mi voz: grabando');
     let s = 0;
     $('enrollInfo').textContent = 'Habla normal en español, como en una reunión (cuenta qué hiciste hoy). Solo tú, sin otras voces cerca.';
     $('enrollBtn').textContent = '⏹ Terminar (0 s)';
@@ -614,11 +615,12 @@ async function toggleEnroll() {
   const rec = voice.enrollRec; voice.enrollRec = null;
   $('enrollBtn').textContent = '🎙 Registrar mi voz (20 s)';
   const buf = await rec.stop();
-  if (buf.byteLength < 16000 * 2 * 15) { $('enrollInfo').textContent = 'Muy corto: habla al menos 20 segundos.'; return; }
+  if (buf.byteLength < 16000 * 2 * 15) { window.jmc.log('MIVOZ registrar mi voz: muy corto'); $('enrollInfo').textContent = 'Muy corto: habla al menos 20 segundos.'; return; }
   $('enrollInfo').textContent = 'Guardando tu huella de voz…';
   const r = await window.jmc.voiceEnroll(buf).catch(err => ({ ok: false, error: err.message }));
   cfg = await window.jmc.getConfig();
   $('onlyMyVoice').checked = cfg.onlyMyVoice !== false;
+  window.jmc.log('MIVOZ registrar mi voz: ' + (r.ok ? 'ok' : 'ERROR ' + r.error) + ` (${Math.round(buf.byteLength / 32000)} s)`);
   $('enrollInfo').textContent = r.ok ? '✅ Listo: desde ahora solo se traduce tu voz. (Si «Mi voz» estaba encendida, apágala y préndela.)' : '⚠ ' + r.error;
 }
 
