@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl } = require('../renderer/transcript.js');
+const { dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl } = require('../renderer/transcript.js');
 
 const res = (text, is_final, speech_final = false) => ({ type: 'Results', is_final, speech_final, channel: { alternatives: [{ transcript: text }] } });
 
@@ -294,4 +294,10 @@ test('solo mi voz: una voz ya descartada (celular, tele) no vuelve a colarse aun
   const r = stt.isMe(new Float32Array(16000).fill(0.5));                         // el celular de nuevo, pero parecido a ti (0.55)
   assert.strictEqual(r.me, false, 'se parece más a la voz del celular que ya conoce');
   assert.strictEqual(stt.isMe(new Float32Array(16000).fill(1)).me, true);       // tú sigues pasando
+});
+
+test('no traducir dos veces cuando dos trozos se pisan', () => {
+  assert.strictEqual(dropOverlap('¿Qué tal? ¿Cómo va todo?', 'tal cómo va todo? Quisiera saber la cadena'), 'Quisiera saber la cadena');
+  assert.strictEqual(dropOverlap('hola equipo', 'buenos días a todos'), 'buenos días a todos');
+  assert.strictEqual(dropOverlap('vamos a revisar', 'revisar el código'), 'revisar el código'); // una sola palabra no basta
 });

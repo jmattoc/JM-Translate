@@ -274,9 +274,9 @@ class LocalStt {
       if (this.passNonSpeech && isNonSpeech(text)) {
         const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
         const who = this.isMe(seg.samples, false);
-        // Una risa no se parece tanto a tu voz hablando: para estos sonidos basta un parecido de 0.15.
-        const mine = !who || who.score >= 0.15;
-        if (secs < 0.3 || secs > 5 || p.db <= -45 || !mine) {
+        // «mmm», «ah» (lo que no es risa): tiene que ser claramente tu voz y durar poco.
+        const mine = !who || who.me;
+        if (secs < 0.3 || secs > 2 || p.db <= -45 || !mine) {
           this.onMessage({ type: 'NonSpeechSkip', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score });
         } else {
           const pcm = new Int16Array(seg.samples.length);

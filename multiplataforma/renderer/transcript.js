@@ -180,4 +180,19 @@ function prosodyStyle(p, base, chosenTone = 'calm') {
   return { speed, tone, base: b };
 }
 
-if (typeof module !== 'undefined') module.exports = { prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * El reconocedor a veces manda un trozo que repite el final del anterior («¿Qué tal? ¿Cómo va todo?» y luego
+ * «tal cómo va todo? Quisiera…»). Quita del inicio del texto nuevo las palabras que ya iban al final del anterior.
+ */
+function dropOverlap(prev, text) {
+  const norm = w => strip(w);
+  const a = String(prev || '').trim().split(/\s+/).filter(Boolean), b = String(text || '').trim().split(/\s+/).filter(Boolean);
+  for (let k = Math.min(8, a.length, b.length); k >= 2; k--) {
+    let same = true;
+    for (let i = 0; i < k; i++) if (norm(a[a.length - k + i]) !== norm(b[i])) { same = false; break; }
+    if (same) return b.slice(k).join(' ');
+  }
+  return text;
+}
+
+if (typeof module !== 'undefined') module.exports = { dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };

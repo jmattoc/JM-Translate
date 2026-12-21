@@ -161,6 +161,12 @@ function onContMessage(m) {
 function contSend(text) {
   clearTimeout(cont.timer);
   if (!text || !voice.on || !cont.player) return;
+  // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
+  if (cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
+    const cut = dropOverlap(cont.lastEs, text);
+    if (cut !== text) { window.jmc.log(`MIVOZ trozo repetido quitado [${text}] → [${cut}]`); text = cut; if (!text.trim()) return; }
+  }
+  cont.lastEs = text; cont.lastEsAt = Date.now();
   if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
   if (isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
   // Tu propia voz en inglés volviendo al micrófono (por los parlantes): es tu voz clonada, así que la huella dice «tú».
