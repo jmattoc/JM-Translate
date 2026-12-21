@@ -299,6 +299,19 @@ app.whenReady().then(() => {
     return spkDownload;
   }
   setTimeout(() => ensureSpeakerModel(), 5000);
+  // Detector de risa (~28 MB comprimido, una sola vez).
+  setTimeout(() => {
+    const lst = require('./local-stt');
+    if (lst.LaughDetector.ready(MODELS_DIR)) return;
+    const url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/' + lst.LAUGH_DIR + '.tar.bz2';
+    const tarPath = path.join(MODELS_DIR, lst.LAUGH_DIR + '.tar.bz2');
+    logLine('MIVOZ descargando el detector de risa…');
+    fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300000) })
+      .then(async r => { if (!r.ok) throw new Error('descarga ' + r.status); fs.writeFileSync(tarPath, Buffer.from(await r.arrayBuffer())); })
+      .then(() => new Promise((res, rej) => require('child_process').execFile('tar', ['xjf', tarPath, '-C', MODELS_DIR], err => err ? rej(err) : res())))
+      .then(() => { try { fs.unlinkSync(tarPath); } catch { /* */ } logLine('MIVOZ detector de risa listo (se usa la próxima vez que prendas Mi voz)'); })
+      .catch(err => logLine('MIVOZ no pude bajar el detector de risa: ' + err.message));
+  }, 12000);
   setTimeout(() => ensureClonedVoice().catch(() => {}), 8000); // al abrir: busca tu voz clonada más nueva
   function myVoiceOpts() {
     if (cfg.onlyMyVoice === false || !cfg.voicePrint) return {};

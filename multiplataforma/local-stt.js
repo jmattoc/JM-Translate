@@ -9,6 +9,35 @@ const path = require('path');
 const RATE = 16000;
 const MODEL_DIR_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
 const SPEAKER_MODEL = 'wespeaker_en_voxceleb_resnet34_LM.onnx'; // reconoce QUIÉN habla (huella de voz), ~26 MB
+const LAUGH_DIR = 'sherpa-onnx-ced-tiny-audio-tagging-2024-04-19'; // reconoce QUÉ sonido es (risa, risita, carcajada…), ~6 MB
+const LAUGH_LABELS = new Set(['Laughter', 'Giggle', 'Snicker', 'Belly laugh', 'Chuckle, chortle', 'Baby laughter']);
+
+/** Detector de risa por cómo suena (no por las letras): risa, risita, carcajada, risa contenida, resoplido. */
+class LaughDetector {
+  constructor(modelsDir, sherpa = require('sherpa-onnx-node')) {
+    const d = path.join(modelsDir, LAUGH_DIR);
+    this.at = new sherpa.AudioTagging({ model: { ced: path.join(d, 'model.int8.onnx'), numThreads: 1, debug: false }, labels: path.join(d, 'class_labels_indices.csv') });
+  }
+  static ready(modelsDir) { return fs.existsSync(path.join(modelsDir, LAUGH_DIR, 'model.int8.onnx')); }
+  /** 0..1: cuánto suena a risa este pedazo. */
+  score(samples) {
+    const st = this.at.createStream();
+    st.acceptWaveform({ sampleRate: RATE, samples });
+    const ev = this.at.compute(st, 10);
+    let best = 0;
+    for (const e of ev) if (LAUGH_LABELS.has(e.name)) best = Math.max(best, e.prob);
+    return best;
+  }
+  /** Dónde está la risa dentro del tramo: [inicio, fin] en muestras, o null. Ventanas de 0.6 s cada 0.3 s. */
+  region(samples, min = 0.3) {
+    const win = Math.round(RATE * 0.6), hop = Math.round(RATE * 0.3);
+    let a = -1, b = -1;
+    for (let o = 0; o + win <= samples.length; o += hop) {
+      if (this.score(samples.subarray(o, o + win)) >= min) { if (a < 0) a = o; b = o + win; }
+    }
+    return a < 0 ? null : [a, b];
+  }
+}
 
 function cosine(a, b) {
   let d = 0, x = 0, y = 0;
@@ -69,6 +98,8 @@ class LocalStt {
     this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
     // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
     this.passNonSpeech = !!opts.passNonSpeech; // «Que mi risa pase tal cual»
+    this.laugh = null;
+    if (this.passNonSpeech && opts.modelsDirForLaugh !== false && LaughDetector.ready(modelsDir)) { try { this.laugh = new LaughDetector(modelsDir, sherpa); } catch (err) { this.laughError = err.message; } }
     this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
     this.minScore = opts.minScore || 0.34; // medido 20–21 dic: tu voz real 0.35–0.86, otras voces (TV) -0.07–0.33
     this.print = null;
@@ -167,7 +198,30 @@ class LocalStt {
       this.sinceInterim = 0;
       this.interimCount = 0;
       const text = this.decode(seg.samples);
-      // Risa o sonido sin palabras, tuyo: se manda tu audio real (16 kHz) para que pase tal cual, sin traducir.
+      // RISA (detectada por cómo suena): pasa tu audio real, sin traducir. Si además hablaste, se traducen
+      // las palabras y la risa va justo después, con tu voz real.
+      if (this.passNonSpeech && this.laugh && seg.samples.length >= RATE * 0.3) {
+        const L = this.laugh.score(seg.samples);
+        if (L >= 0.3) {
+          const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+          const pure = isNonSpeech(text) || words.length <= 1;
+          let clip = seg.samples, where = 'sola';
+          if (!pure) {
+            const r = this.laugh.region(seg.samples);
+            if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
+            else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
+            const m = msg(text, true); const who = this.isMe(seg.samples); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true;
+            if (!who || who.me) { this.spoke = true; this.onMessage(m); }
+          }
+          if (clip && clip.length <= RATE * 5) {
+            const pcm = new Int16Array(clip.length);
+            for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(clip[i] * 32767)));
+            this.onMessage({ type: 'NonSpeech', kind: 'risa', where, text, secs: Math.round(clip.length / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(L * 100) / 100, pcm });
+          }
+          continue;
+        }
+      }
+      // Sonido sin palabras que no es risa («mmm», «ah»), tuyo: también pasa tal cual.
       if (this.passNonSpeech && isNonSpeech(text)) {
         const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
         const who = this.isMe(seg.samples);
@@ -210,4 +264,4 @@ function concat(chunks, len) {
   return out;
 }
 
-module.exports = { LocalStt, VoicePrint, cosine, prosody, isNonSpeech, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };
+module.exports = { LocalStt, VoicePrint, LaughDetector, LAUGH_DIR, cosine, prosody, isNonSpeech, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };

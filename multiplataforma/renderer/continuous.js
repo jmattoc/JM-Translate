@@ -137,7 +137,7 @@ function onContMessage(m) {
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
   if (!text) return;
-  if (m.prosody && m.me !== false) cont.prosody = m.prosody; // cómo estás hablando ahora
+  if (m.prosody && m.me !== false) cont.prosody = m.laughing ? { ...m.prosody, db: m.prosody.db + 6 } : m.prosody; // cómo estás hablando ahora (riéndote → más expresivo)
   if (m.is_final && m.score !== undefined) window.jmc.log(`MIVOZ tu voz (${m.score})`);
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
@@ -218,14 +218,26 @@ function contSend(text) {
 /** Te reíste (o «mmm», «ah»): pasa tu audio real, sin traducir, en la misma cola que tu voz en inglés. */
 function contPassLaugh(m) {
   if (cfg.voicePassLaugh === false || !voice.on || !cont.player || !m.pcm) return;
-  // Mientras suena tu inglés (o justo después), lo que entra puede ser tu propio audio volviendo por los parlantes: no se pasa.
-  if (cont.player.backlog() > 0.05 || Date.now() - (cont.laughEnd || 0) < 1200) { window.jmc.log(`MIVOZ risa omitida (estaba sonando audio) ${m.secs}s`); return; }
+  // Sin audífonos, la risa del otro sale por tus parlantes y entra a tu micrófono: si el otro habló hace un instante, no se pasa.
+  if (Date.now() - (cont.otherAt || 0) < 1200) { window.jmc.log(`MIVOZ risa omitida (el otro estaba hablando) ${m.secs}s`); return; }
+  // Te reíste después de hablar: la risa va justo detrás de tu frase traducida.
+  if (m.where === 'despues') { voice.queue = voice.queue.then(() => contPushLaugh(m)); return; }
+  // Justo después de pasar una risa, lo que entra puede ser esa misma risa volviendo por los parlantes: no se repite.
+  if (Date.now() - (cont.laughEnd || 0) < 1200) { window.jmc.log(`MIVOZ risa omitida (acababa de sonar otra) ${m.secs}s`); return; }
+  // Un «mmm»/«ah» (no detectado como risa) mientras suena tu inglés puede ser tu propio audio volviendo: no se pasa.
+  // Una risa detectada por el sonido sí: se pone en la cola, detrás de lo que está sonando.
+  if (m.kind !== 'risa' && cont.player.backlog() > 0.05) { window.jmc.log(`MIVOZ sonido omitido (estaba sonando audio) ${m.secs}s`); return; }
+  contPushLaugh(m);
+}
+
+function contPushLaugh(m) {
+  if (!cont.player) return;
   const i16 = m.pcm instanceof Int16Array ? m.pcm : new Int16Array(m.pcm);
   const f32 = new Float32Array(i16.length);
   for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
   cont.player.pushFloat(f32, 16000);
   cont.laughEnd = Date.now() + Math.round(m.secs * 1000);
-  window.jmc.log(`MIVOZ risa/sonido pasa con tu voz real (${m.secs}s, ${m.db} dB${m.score !== undefined && m.score !== null ? ', tu voz ' + m.score : ''})`);
+  window.jmc.log(`MIVOZ ${m.kind || 'sonido'} pasa con tu voz real (${m.secs}s, ${m.db} dB${m.laugh ? ', risa ' + m.laugh : ''}${m.where ? ', ' + m.where : ''})`);
 }
 
 /** Pasa el audio de un pedazo al reproductor a medida que llega. Termina cuando llegó todo. */
@@ -263,6 +275,7 @@ function contRecord(f32) {
 
 /** La otra persona empezó a hablar mientras suena tu traducción: tu voz se calla, como lo haría una persona. */
 window.onOtherSpeech = text => {
+  if (!(window.isOwnVoiceEcho && window.isOwnVoiceEcho(text))) cont.otherAt = Date.now();
   if (!contOn() || !voice.on || !cont.player || cfg.voiceBargeIn === false) return;
   if (cont.player.backlog() < 0.15) return;                 // no estás sonando: nada que cortar
   const words = String(text || '').trim().split(/\s+/).filter(w => w.length > 1);

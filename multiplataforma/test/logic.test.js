@@ -259,3 +259,22 @@ test('risa y sonidos sin palabras: pasan tal cual, no se traducen', () => {
   for (const t of ['ja, está bien', 'hola', 'oh, qué bueno', 'ya', 'hay que ver', 'me', 'mal'])
     assert.ok(!isNonSpeech(t), 'debería traducirse: ' + t);
 });
+
+test('risa detectada por el sonido: pasa sola o después de tu frase traducida', () => {
+  const { LocalStt } = require('../local-stt');
+  const out = [];
+  const fake = {
+    OfflineRecognizer: class { createStream() { return { acceptWaveform() {} }; } decode() {} getResult() { return { text: 'qué bueno' }; } },
+    Vad: class { constructor() { this.q = []; } isEmpty() { return !this.q.length; } front() { return this.q[0]; } pop() { this.q.shift(); } },
+    AudioTagging: class { createStream() { const s = { acceptWaveform: o => { s.n = o.samples.length; s.v = o.samples[0]; } }; return s; } compute(s) { return [{ name: s.v > 0.5 ? 'Laughter' : 'Speech', prob: 0.9 }]; } },
+  };
+  const stt = new LocalStt('/no', m => out.push(m), fake, { passNonSpeech: true });
+  stt.laugh = { score: x => (x[0] > 0.5 ? 0.9 : x[x.length - 1] > 0.5 ? 0.6 : 0.1), region: x => [Math.floor(x.length * 0.6), x.length] };
+  // palabras + risa al final: se traduce «qué bueno» y la risa va después
+  const seg = new Float32Array(32000).fill(0.1); seg.fill(0.9, 20000);
+  stt.vad.q.push({ samples: seg });
+  stt.flushSegments();
+  assert.deepStrictEqual(out.map(m => m.type), ['Results', 'NonSpeech']);
+  assert.strictEqual(out[1].where, 'despues');
+  assert.ok(out[0].laughing);
+});
