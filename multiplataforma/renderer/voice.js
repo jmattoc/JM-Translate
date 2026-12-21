@@ -127,7 +127,7 @@ async function playVoice(arrayBuffer) {
 
 // Si ya no queda nada por sonar, un tono suave en tus audífonos: ya puedes seguir hablando.
 function afterPlayback() {
-  if (cfg.voiceTone !== false) setTimeout(() => { if (!voice.playing && voice.on) playDoneTone(); }, 250);
+  if (cfg.voiceTone !== false && !contOn()) setTimeout(() => { if (!voice.playing && voice.on) playDoneTone(); }, 250);
 }
 
 // ── Voz en streaming: suena mientras ElevenLabs todavía la genera, y la IA la entrega frase por frase ──
@@ -301,6 +301,7 @@ function isEcho(text) {
 
 function onVoiceMessage(m) {
   if (!voice.on) return;
+  if (contOn()) return onContMessage(m); // modo continuo (continuous.js)
   if (pttOn()) return onPttMessage(m);
   if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
   if (m.type !== 'Results') return;
@@ -351,7 +352,7 @@ function sendVoice(text) {
 
 // ── Pulsar para hablar: una pulsación empieza, otra envía al instante. No hay que esperar la pausa,
 // y nada de lo que se oiga mientras no hablas (el entrevistador, parlantes) se traduce.
-const pttOn = () => cfg.voicePTT !== false;
+const pttOn = () => cfg.voicePTT !== false && !contOn(); // en modo continuo no hace falta pulsar nada
 function onPttMessage(m) {
   if (m.type === 'Results') {
     const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
@@ -422,10 +423,11 @@ async function startVoiceNow() {
   voice.ctx.createMediaStreamSource(voice.stream).connect(node);
   node.port.onmessage = e => {
     // Si te escuchas por parlantes, no tomar tu propia voz en inglés como si hablaras tú.
-    if (voice.playing && cfg.voiceMonitor) return;
+    if (voice.playing && cfg.voiceMonitor && !contOn()) return; // en modo continuo sigues hablando mientras suena tu inglés
     if (pttOn() && !voice.talking) return; // pulsar para hablar: solo mientras está activado
     window.jmc.voiceAudio(e.data);
   };
+  if (contOn()) await contStart();
   voice.on = true;
   document.body.classList.toggle('no-suggest', cfg.voiceSuggest === false);
   voice.pttText = [];
@@ -450,9 +452,9 @@ async function startVoiceNow() {
       ? ` La Mac ya usa «${r.virtual}» como micrófono: en Meet, Teams, WhatsApp o Zoom deja el micrófono en «Predeterminado».`
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
-  const how = pttOn() ? ' Mantén presionado el botón «Mantén para hablar» mientras hablas; al soltarla, sale en inglés.' : '';
+  const how = contOn() ? ' Modo continuo: habla con naturalidad, se traduce por pedazos mientras hablas y se calla si el otro te interrumpe.' : pttOn() ? ' Mantén presionado el botón «Mantén para hablar» mientras hablas; al soltarla, sale en inglés.' : '';
   voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
-    `🟢 Mi voz activa${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
+    `🟢 Mi voz activa${contOn() ? ' · continuo' : ''}${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
 }
 
 // El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.
@@ -472,6 +474,7 @@ async function stopVoice() {
   clearTimeout(voice.joinTimer);
   voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
+  contStop();
   setTalking(false);
   $('pttBtn').classList.add('hidden');
   stopRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
@@ -503,6 +506,8 @@ async function loadVoiceSettings() {
   $('voiceTone').checked = cfg.voiceTone !== false;
   $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceStream').checked = cfg.voiceStream !== false;
+  $('voiceContinuous').checked = cfg.voiceContinuous !== false;
+  $('voiceBargeIn').checked = cfg.voiceBargeIn !== false;
   $('voiceSuggest').checked = cfg.voiceSuggest !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
@@ -539,6 +544,8 @@ async function saveVoiceSettings() {
     voiceTone: $('voiceTone').checked,
     voicePTT: $('voicePTT').checked,
     voiceStream: $('voiceStream').checked,
+    voiceContinuous: $('voiceContinuous').checked,
+    voiceBargeIn: $('voiceBargeIn').checked,
     voiceSuggest: $('voiceSuggest').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
   });

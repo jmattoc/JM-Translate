@@ -90,7 +90,7 @@ Rules:
 - Keep it short and clear: spoken style, short sentences. Keep technical terms, product names and numbers exactly (C#, .NET, Keycloak, AWS, SQL Server...).
 - The Spanish comes from speech recognition and may have errors or cut words: fix obvious recognition mistakes using the context.
 - If it is only a filler or noise with no content ("eh", "este...", "o sea", "mmm"), reply with exactly: SKIP
-- If it is an unfinished sentence that still carries content, translate what is there; never drop content.
+- If it is an unfinished sentence that still carries content, translate what is there; never drop content. In live continuous mode you get the speech in short pieces: translate each piece so it sounds natural when spoken right after the previous one, and do not end it with a period if the Spanish clearly continues.
 - They always speak Spanish. If the text is entirely in English (whole English sentences, not just English technical terms inside Spanish), it is the other person's voice leaking into the microphone: reply with exactly SKIP.
 Reply with the English text only, nothing else: never explain, never comment on the glossary or on recognition errors.`;
 
@@ -127,9 +127,11 @@ function buildTranslateRequest(text, model) {
   return { model, max_tokens: 300, thinking: NO_THINK, system: TRANSLATE_SYSTEM + GLOSSARY_BLOCK, messages: [{ role: 'user', content: `Translate to ${target}:\n${text}` }] };
 }
 
-function buildVoiceRequest(spanish, context, model) {
+// prev (modo continuo): lo que ya se dijo en inglés de la misma idea. El pedazo nuevo debe continuar desde ahí.
+function buildVoiceRequest(spanish, context, model, prev) {
   const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
-  const user = (recent ? `Recent conversation (for context only, do not translate):\n${recent}\n\n` : '') + `Translate now: ${spanish}`;
+  const cont = prev ? `Already spoken aloud just now (English, do NOT repeat it): "${prev}"\nThe new Spanish may continue that same sentence: translate ONLY the new part so it flows right after it, without repeating or re-introducing it.\n\n` : '';
+  const user = (recent ? `Recent conversation (for context only, do not translate):\n${recent}\n\n` : '') + cont + `Translate now: ${spanish}`;
   return { model, max_tokens: 400, thinking: NO_THINK, system: [{ type: 'text', text: VOICE_RULES + GLOSSARY_BLOCK, cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: user }] };
 }
 
@@ -273,7 +275,7 @@ async function speakAs(cfg, spanish, context) {
 
 /** Igual que speakAs, pero entrega el inglés frase por frase mientras la IA lo escribe.
  *  onSentence(texto) se llama con cada frase lista. Devuelve { en, ms, skip }. */
-async function speakAsStream(cfg, spanish, context, onSentence) {
+async function speakAsStream(cfg, spanish, context, onSentence, prev) {
   const t0 = Date.now();
   let sent = 0;        // caracteres ya entregados
   let skip = false;
@@ -295,7 +297,7 @@ async function speakAsStream(cfg, spanish, context, onSentence) {
     sent += upto;
     if (final && cleanVoice(text.slice(sent))) { onSentence(cleanVoice(text.slice(sent))); sent = text.length; }
   };
-  const full = await streamClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model), t => take(t, false), 10000);
+  const full = await streamClaude(cfg.anthropicKey, buildVoiceRequest(spanish, context, cfg.model, prev), t => take(t, false), 10000);
   take(full, true);
   return { en: skip ? '' : cleanVoice(full.replace(/\n+/g, ' ')), ms: Date.now() - t0, skip };
 }

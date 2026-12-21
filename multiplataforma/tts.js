@@ -77,22 +77,27 @@ async function synthesize(cfg, text) {
 
 /** Igual que synthesize, pero entrega el MP3 por pedazos a medida que se genera (empieza a sonar antes).
  *  onChunk(Uint8Array). Devuelve el MP3 completo. */
-async function synthesizeStream(cfg, text, onChunk) {
+//  opts.pcm: audio crudo (PCM 16 bits, 24 kHz, mono) en vez de MP3. Se puede poner un pedazo detrás de otro
+//  sin ningún silencio entre medio: lo usa el modo continuo.
+const PCM_RATE = 24000;
+async function synthesizeStream(cfg, text, onChunk, opts = {}) {
   if (module.exports.onChars) try { module.exports.onChars(String(text || '').length); } catch { /* */ }
   const provider = cfg.ttsProvider || 'elevenlabs';
   let req;
   if (provider === 'openai') {
     if (!cfg.openaiKey) throw new Error('Falta la clave de OpenAI (Ajustes → Mi voz en inglés).');
     req = buildOpenAiRequest(cfg, text);
+    if (opts.pcm) { const b = JSON.parse(req.init.body); b.response_format = 'pcm'; req.init.body = JSON.stringify(b); }
   } else {
     if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs (Ajustes → Mi voz en inglés).');
     req = buildElevenRequest(cfg, text);
     req.url = req.url.replace('/v1/text-to-speech/' + encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE), '$&/stream');
+    if (opts.pcm) { req.url = req.url.replace('output_format=mp3_44100_128', 'output_format=pcm_' + PCM_RATE); req.init.headers = { ...req.init.headers, accept: 'audio/pcm' }; }
   }
   const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
   if (!res.ok) {
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
-      return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk);
+      return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk, opts);
     }
     throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
   }
@@ -161,4 +166,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

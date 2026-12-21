@@ -6,7 +6,7 @@ process.parentPort.on('message', e => {
   const m = e.data;
   if (m.type === 'init') {
     try {
-      stt = new LocalStt(m.modelsDir, msg => process.parentPort.postMessage({ type: 'msg', msg }));
+      stt = new LocalStt(m.modelsDir, msg => process.parentPort.postMessage({ type: 'msg', msg }), undefined, m.opts || {});
       process.parentPort.postMessage({ type: 'ready' });
     } catch (err) {
       process.parentPort.postMessage({ type: 'error', error: err.message });

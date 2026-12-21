@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { TranscriptState, SentenceJoiner, deepgramUrl } = require('../renderer/transcript.js');
+const { TranscriptState, SentenceJoiner, ContinuousChunker, deepgramUrl } = require('../renderer/transcript.js');
 
 const res = (text, is_final, speech_final = false) => ({ type: 'Results', is_final, speech_final, channel: { alternatives: [{ transcript: text }] } });
 
@@ -177,4 +177,22 @@ test('mi voz: junta trozos cortados hasta tener la frase completa', () => {
   assert.strictEqual(j.add('y luego migramos la base'), null);
   assert.strictEqual(j.flush(), 'y luego migramos la base');
   assert.strictEqual(j.flush(), null);
+});
+
+test('modo continuo: envía cada pedazo que se entiende solo, espera si queda colgando', () => {
+  const c = new ContinuousChunker();
+  assert.strictEqual(c.add('ayer configuramos el servidor'), 'ayer configuramos el servidor');
+  assert.strictEqual(c.add('el servidor que'), null);                 // colgando: falta el resto
+  assert.strictEqual(c.add('configuramos ayer'), 'el servidor que configuramos ayer');
+  assert.strictEqual(c.add('porque'), null);
+  assert.strictEqual(c.add('no responde.'), 'porque no responde.');
+  assert.strictEqual(c.add('hola,'), null);                           // muy corto: se junta con lo que sigue
+  assert.strictEqual(c.add('sí'), null);
+  assert.strictEqual(c.flush(), 'hola, sí');                           // (el temporizador corto lo envía)
+  assert.strictEqual(c.add('les comento que el despliegue,'), 'les comento que el despliegue,'); // coma con idea completa
+  assert.ok(ContinuousChunker.dangling('trabajamos con'));
+  assert.ok(!ContinuousChunker.dangling('trabajamos con AWS'));
+  assert.ok(!ContinuousChunker.dangling('pero,'));
+  const long = new ContinuousChunker(4, 6);
+  assert.strictEqual(long.add('uno dos tres cuatro cinco de'), 'uno dos tres cuatro cinco de'); // tope de palabras
 });

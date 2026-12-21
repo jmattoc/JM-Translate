@@ -1,0 +1,215 @@
+// «Mi voz» en MODO CONTINUO: que la conversación fluya como con un intérprete humano.
+//   1. No espera la frase entera: cada pedazo que «se entiende solo» se traduce apenas lo dices
+//      (ContinuousChunker en transcript.js; el motor de voz corta en pausas de 0.28 s).
+//   2. El pedazo nuevo continúa lo que ya se dijo en inglés (la IA recibe el inglés anterior: no repite, no reinicia).
+//   3. Audio crudo (PCM) puesto en una sola línea de tiempo: cada pedazo empieza justo donde termina el anterior,
+//      sin silencios entre medio, aunque tú sigas hablando.
+//   4. Si nos vamos atrasando, la voz siguiente sale un poco más rápida (sin cambiar el tono) para alcanzar.
+//   5. Si la otra persona empieza a hablar, tu voz traducida baja suavecito y se calla, y lo pendiente se descarta.
+// Usa funciones de voice.js (voice, addVoiceLine, isEcho, looksEnglish, onVoiceStream, waitSeg, streamJobs, voiceUi).
+
+const contOn = () => cfg.voiceContinuous !== false && typeof AudioContext !== 'undefined';
+const cont = { chunker: new ContinuousChunker(), timer: null, gen: 0, prevEn: '', prevAt: 0, player: null, rec: null, tick: null };
+const CONT_WAIT_MS = 700;      // si el pedazo quedó colgando («el servidor que…»), espera esto por si sigues
+const CONT_PCM_RATE = 24000;    // igual que tts.PCM_RATE
+
+/** Reproductor sin huecos: una línea de tiempo por salida (micrófono virtual y, si quieres, tus audífonos). */
+class PcmPlayer {
+  constructor(sinks) {
+    this.outs = sinks.map(sink => {
+      const ctx = new AudioContext({ sampleRate: CONT_PCM_RATE, latencyHint: 'interactive' });
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      const ready = (sink && ctx.setSinkId ? ctx.setSinkId(sink) : Promise.resolve())
+        .catch(err => { window.jmc.log('MIVOZ continuo salida ERROR ' + err.message); voiceUi('No encuentro el micrófono virtual elegido (' + err.message + '). Revisa Ajustes.', 'error'); });
+      return { ctx, gain, next: 0, srcs: new Set(), ready };
+    });
+    this.carry = null; // byte suelto entre pedazos (PCM de 16 bits)
+  }
+  async start() { await Promise.all(this.outs.map(o => o.ready.then(() => o.ctx.resume()))); }
+  /** Agrega audio PCM (16 bits, 24 kHz, mono) al final de la cola. */
+  push(u8) {
+    let bytes = u8;
+    if (this.carry) { const b = new Uint8Array(this.carry.length + u8.length); b.set(this.carry); b.set(u8, this.carry.length); bytes = b; this.carry = null; }
+    if (bytes.length % 2) { this.carry = bytes.slice(-1); bytes = bytes.subarray(0, bytes.length - 1); }
+    if (!bytes.length) return null;
+    const i16 = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+    const f32 = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    for (const o of this.outs) {
+      const buf = o.ctx.createBuffer(1, f32.length, CONT_PCM_RATE);
+      buf.copyToChannel(f32, 0);
+      const src = o.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(o.gain);
+      // Pegado al anterior; si la cola se vació (el audio llegó tarde), arranca casi ya.
+      const at = Math.max(o.ctx.currentTime + 0.04, o.next);
+      src.start(at);
+      o.next = at + buf.duration;
+      o.srcs.add(src);
+      src.onended = () => o.srcs.delete(src);
+    }
+    return f32;
+  }
+  /** Segundos que faltan por sonar. */
+  backlog() { const o = this.outs[0]; return o ? Math.max(0, o.next - o.ctx.currentTime) : 0; }
+  /** Baja el volumen suavecito y corta todo lo que faltaba (la otra persona empezó a hablar). */
+  fadeStop(ms = 180) {
+    this.carry = null;
+    for (const o of this.outs) {
+      const t = o.ctx.currentTime;
+      o.gain.gain.cancelScheduledValues(t);
+      o.gain.gain.setValueAtTime(o.gain.gain.value, t);
+      o.gain.gain.linearRampToValueAtTime(0, t + ms / 1000);
+      const srcs = [...o.srcs];
+      o.srcs.clear();
+      o.next = 0;
+      setTimeout(() => {
+        srcs.forEach(s => { try { s.stop(); } catch { /* ya terminó */ } });
+        o.gain.gain.cancelScheduledValues(o.ctx.currentTime);
+        o.gain.gain.setValueAtTime(1, o.ctx.currentTime);
+      }, ms + 20);
+    }
+  }
+  close() { this.outs.forEach(o => o.ctx.close().catch(() => {})); this.outs = []; }
+}
+
+async function contStart() {
+  contStop();
+  const sinks = [cfg.voiceOutput || ''];
+  if (cfg.voiceMonitor && cfg.voiceOutput) sinks.push(''); // copia por tus audífonos
+  cont.player = new PcmPlayer(sinks);
+  await cont.player.start();
+  cont.chunker.flush();
+  cont.prevEn = '';
+  // «voice.playing» lo usan los filtros de eco: vale 1 mientras queda audio por sonar.
+  cont.tick = setInterval(() => { voice.playing = cont.player && cont.player.backlog() > 0.05 ? 1 : 0; }, 100);
+  window.jmc.log('MIVOZ continuo listo (' + sinks.length + ' salida' + (sinks.length > 1 ? 's' : '') + ')');
+}
+
+function contStop() {
+  clearTimeout(cont.timer);
+  clearInterval(cont.tick);
+  cont.gen++;
+  cont.chunker.flush();
+  if (cont.player) cont.player.close();
+  cont.player = null;
+  cont.rec = null;
+  voice.playing = 0;
+}
+
+/** Lo que te escucha el micrófono (motor local), en modo continuo. */
+function onContMessage(m) {
+  if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
+  if (m.type !== 'Results') return;
+  const text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
+  if (!text) return;
+  if (!m.is_final) { $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text; return; }
+  clearTimeout(cont.timer);
+  const ready = cont.chunker.add(text);
+  if (ready) return contSend(ready);
+  $('voiceInterim').textContent = '🎤 ' + cont.chunker.pending + ' …';
+  cont.timer = setTimeout(() => contSend(cont.chunker.flush()), CONT_WAIT_MS);
+}
+
+/** Envía un pedazo: se traduce siguiendo lo anterior y su voz se pone en la cola, pegada a lo que ya suena. */
+function contSend(text) {
+  clearTimeout(cont.timer);
+  if (!text || !voice.on || !cont.player) return;
+  if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
+  if (isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
+  $('voiceInterim').textContent = '';
+  const gen = cont.gen, t0 = Date.now();
+  // Si el pedazo anterior fue hace poco y no cerró la idea, el nuevo lo continúa.
+  const prev = Date.now() - cont.prevAt < 3500 && cont.prevEn && !/[.?!]["”]?$/.test(cont.prevEn) ? cont.prevEn.split(/\s+/).slice(-25).join(' ') : '';
+  const backlog = cont.player.backlog();
+  const speed = backlog > 4 ? 1.15 : backlog > 2.5 ? 1.08 : 1; // vamos atrasados: un poquito más rápido para alcanzar
+  const line = addVoiceLine(text, '', 0);
+  const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
+  const id = ++streamSeq;
+  const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
+  streamJobs.set(id, job);
+  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, speed }).catch(err => ({ error: err.message }))
+    .then(r => { job.result = r; job.finished = true; job.notify(); });
+  // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
+  voice.queue = voice.queue.then(async () => {
+    let en = '', firstAt = 0, words = 0;
+    for (let i = 0; ; i++) {
+      const seg = await waitSeg(job, i);
+      if (!seg) break;
+      if (gen !== cont.gen) continue; // te interrumpieron: se descarta
+      en = (en + ' ' + seg.en).trim();
+      line.set(en, Date.now() - t0);
+      voice.saidAt.push({ t: Date.now(), en: seg.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
+      const before = words, segWords = seg.en.split(/\s+/).filter(Boolean).length;
+      const startsIn = cont.player ? cont.player.backlog() : 0;
+      setTimeout(() => line.progress(before + segWords * 0.5), startsIn * 1000 + 300);
+      await feedSeg(seg, gen, () => { if (!firstAt) firstAt = Date.now() - t0; });
+      words += segWords;
+      if (seg.error) window.jmc.log('MIVOZ voz error ' + seg.error);
+    }
+    while (!job.finished) await new Promise(r => job.waiters.push(r));
+    streamJobs.delete(id);
+    const r = job.result || {};
+    if (gen !== cont.gen) { line.set((en || '…') + ' ✋', Date.now() - t0); window.jmc.log(`MIVOZ continuo interrumpido [${text}]`); return; }
+    if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (!en) { line.remove(); return; }
+    cont.prevEn = prev ? prev + ' ' + en : en;
+    cont.prevAt = Date.now();
+    voice.said.push(en);
+    const left = cont.player ? cont.player.backlog() : 0;
+    setTimeout(() => line.done(), left * 1000);
+    if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
+    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}${prev ? ', continúa' : ''})`);
+  });
+}
+
+/** Pasa el audio de un pedazo al reproductor a medida que llega. Termina cuando llegó todo. */
+function feedSeg(seg, gen, onFirst) {
+  return new Promise(resolve => {
+    const f = u => {
+      if (u === null) { seg.subs.delete(f); return resolve(); }
+      if (gen !== cont.gen || !cont.player) return;
+      onFirst();
+      const f32 = cont.player.push(u);
+      if (f32) contRecord(f32);
+    };
+    seg.chunks.forEach(u => f(u));
+    if (seg.ended) return resolve();
+    seg.subs.add(f);
+  });
+}
+
+/** Si estás grabando la conversación, tu voz en inglés también queda en la grabación. */
+function contRecord(f32) {
+  const rec = voice.rec;
+  if (!rec) return;
+  if (!cont.rec || cont.rec.ctx !== rec.ctx) cont.rec = { ctx: rec.ctx, next: 0 };
+  try {
+    const buf = rec.ctx.createBuffer(1, f32.length, CONT_PCM_RATE);
+    buf.copyToChannel(f32, 0);
+    const src = rec.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(rec.mix);
+    const at = Math.max(rec.ctx.currentTime, cont.rec.next);
+    src.start(at);
+    cont.rec.next = at + buf.duration;
+  } catch (err) { window.jmc.log('MIVOZ grabación error ' + err.message); }
+}
+
+/** La otra persona empezó a hablar mientras suena tu traducción: tu voz se calla, como lo haría una persona. */
+window.onOtherSpeech = text => {
+  if (!contOn() || !voice.on || !cont.player || cfg.voiceBargeIn === false) return;
+  if (cont.player.backlog() < 0.15) return;                 // no estás sonando: nada que cortar
+  const words = String(text || '').trim().split(/\s+/).filter(w => w.length > 1);
+  if (words.length < 2) return;                              // un «ajá» o ruido no interrumpe
+  if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) return; // es tu propia voz en inglés volviendo
+  cont.gen++;
+  cont.player.fadeStop();
+  clearTimeout(cont.timer);
+  cont.chunker.flush();
+  cont.prevEn = '';
+  window.jmc.log(`MIVOZ continuo: el otro habla, me callo [${text}]`);
+  voiceUi('✋ Te interrumpieron: tu voz se calló para escuchar.', 'live', '✋ Escuchando al otro');
+  setTimeout(() => { if (voice.on) voiceUi('🟢 Modo continuo: habla con naturalidad.', 'live', '🟢 Mi voz · continuo'); }, 2500);
+};

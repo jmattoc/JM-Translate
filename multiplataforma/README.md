@@ -71,3 +71,12 @@ Cómo funciona: tu micrófono → voz a texto en tu computadora (español) → C
 4. Pulsa **🗣 Mi voz en inglés** o Cmd/Ctrl+Option+V. Habla en frases cortas: cada pausa breve se traduce y suena (≈1,5–3 s).
 
 Para hablar con tu voz real (sin traducir), vuelve a elegir tu micrófono normal en la reunión.
+
+### ⚡ Modo continuo (sin huecos) — activado por defecto
+Para que la conversación fluya como con un intérprete humano, con tu voz clonada:
+- **No espera la frase entera.** El motor corta en pausas cortitas (0.28 s) y cada pedazo que *se entiende solo* se traduce al instante. Si el pedazo queda colgando («el servidor que…», «porque…»), espera 0.7 s por si sigues (`ContinuousChunker` en `renderer/transcript.js`).
+- **Tiene sentido de corrido.** Cada pedazo nuevo se traduce sabiendo lo que ya se dijo en inglés, para continuarlo sin repetirlo (`buildVoiceRequest(..., prev)` en `ai.js`).
+- **Audio sin silencios.** ElevenLabs/OpenAI entregan audio crudo (PCM 24 kHz) que se pone en una sola línea de tiempo: cada pedazo empieza justo donde termina el anterior, mientras tú sigues hablando (`PcmPlayer` en `renderer/continuous.js`).
+- **Alcanza si se atrasa.** Si hay más de 2.5 s de voz en cola, el siguiente pedazo sale un 8–15 % más rápido (sin cambiar el tono).
+- **Se calla si te interrumpen.** Si la otra persona empieza a hablar (≥ 2 palabras, que no sean tu propia voz volviendo), tu voz baja suavecito y se calla en ~0.5–1 s; lo pendiente se descarta.
+- No hace falta pulsar para hablar. Se apaga en Ajustes → «Modo continuo (sin huecos)». **Usa audífonos.**

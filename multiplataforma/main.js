@@ -35,6 +35,8 @@ const DEFAULTS = {
   voiceOutput: '',           // deviceId de salida: BlackHole 2ch (Mac) o CABLE Input (Windows)
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
+  voiceBargeIn: true,        // en modo continuo, tu voz traducida se calla si la otra persona empieza a hablar
+  voiceContinuous: true,     // modo continuo: traduce por pedazos que se entienden solos, audio seguido sin huecos, se calla si el otro habla
   voicePTT: true,
   aiSuggest: false,          // «💡 IA»: sugerencias de respuesta solo cuando las activas
   voiceSuggest: true,        // con «Mi voz» encendida, igual mostrar la respuesta sugerida (en español)
@@ -163,7 +165,8 @@ app.whenReady().then(() => {
       else if (!sender.isDestroyed()) sender.send('stt:error', `el motor de voz se cerró (${code})`);
       worker = null;
     });
-    worker.postMessage({ type: 'init', modelsDir: MODELS_DIR });
+    // En modo continuo el primer texto provisional del otro llega a los 0.5 s: así tu voz se calla rápido si te interrumpe.
+    worker.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { firstInterim: 0.5 } : {} });
   }));
   ipcMain.on('stt:audio', (_e, buf) => { if (worker) worker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('stt:stop', killWorker);
@@ -260,7 +263,8 @@ app.whenReady().then(() => {
       if (!settled) { settled = true; resolve({ ok: false, error: `el motor de voz se cerró (${code})` }); }
       if (voiceWorker === w) voiceWorker = null;
     });
-    w.postMessage({ type: 'init', modelsDir: MODELS_DIR });
+    // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
+    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5 } : {} });
   }));
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);
@@ -298,21 +302,23 @@ app.whenReady().then(() => {
   });
   // Versión rápida: la IA escribe el inglés frase por frase, y cada frase se convierte en voz por pedazos
   // apenas está lista. La página recibe: voice:seg {id, seg, en} · voice:segAudio {id, seg, buf} · voice:segEnd {id, seg, error?}
-  ipcMain.handle('voice:speakStream', async (e, id, spanish, context) => {
+  // opts (modo continuo): { prev: inglés ya dicho de la misma idea, speed: 1.0–1.2 para alcanzar si vamos atrasados, pcm: audio crudo sin huecos }
+  ipcMain.handle('voice:speakStream', async (e, id, spanish, context, opts = {}) => {
     const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
     await ensureClonedVoice();
     const t0 = Date.now();
     let seg = 0, firstAudio = 0;
     const jobs = [];
+    const ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.2, Math.max(0.7, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
     try {
       const r = await ai.speakAsStream(cfg, spanish, context, en => {
         const n = seg++;
         send('voice:seg', { seg: n, en });
-        jobs.push(tts.synthesizeStream(cfg, en, u => {
+        jobs.push(tts.synthesizeStream(ttsCfg, en, u => {
           if (!firstAudio) firstAudio = Date.now() - t0;
           send('voice:segAudio', { seg: n, buf: u });
-        }).then(() => send('voice:segEnd', { seg: n }), err => send('voice:segEnd', { seg: n, error: err.message })));
-      });
+        }, { pcm: !!opts.pcm }).then(() => send('voice:segEnd', { seg: n }), err => send('voice:segEnd', { seg: n, error: err.message })));
+      }, opts.prev);
       await Promise.all(jobs);
       return { en: r.en, msAi: r.ms, msFirstAudio: firstAudio, segs: seg };
     } catch (err) {

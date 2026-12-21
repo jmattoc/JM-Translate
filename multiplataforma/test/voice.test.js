@@ -111,3 +111,32 @@ test('sysmic: un nombre ilegible (IdeaShare) no cuenta como micrófono real', ()
   assert.strictEqual(isRealCurrent('PJz??C?N?-', list), false);
   assert.strictEqual(isRealCurrent('IdeaShare 2ch', list), false);
 });
+
+test('modo continuo: el pedazo nuevo recibe lo ya dicho para no repetirlo', () => {
+  const ai = require('../ai');
+  const r = ai.buildVoiceRequest('porque no responde', [], 'm', 'The server we set up yesterday');
+  assert.match(r.messages[0].content, /Already spoken aloud just now.*The server we set up yesterday/);
+  assert.match(r.messages[0].content, /Translate now: porque no responde/);
+  assert.doesNotMatch(ai.buildVoiceRequest('hola', [], 'm').messages[0].content, /Already spoken/);
+});
+
+test('modo continuo: ElevenLabs y OpenAI entregan PCM crudo (sin huecos entre pedazos)', async () => {
+  const tts = require('../tts');
+  let url = '', body = null;
+  const s = await server((req, res) => {
+    url = req.url; let b = ''; req.on('data', c => (b += c)); req.on('end', () => { body = JSON.parse(b); res.end(Buffer.from([1, 2, 3, 4])); });
+  });
+  process.env.JMC_ELEVEN_URL = `http://127.0.0.1:${s.address().port}`;
+  delete require.cache[require.resolve('../tts')];
+  const t2 = require('../tts');
+  const got = [];
+  await t2.synthesizeStream({ elevenKey: 'k', elevenVoiceId: 'v1', voiceSpeed: 1.1 }, 'Hello', u => got.push(...u), { pcm: true });
+  assert.match(url, /\/v1\/text-to-speech\/v1\/stream\?output_format=pcm_24000/);
+  assert.strictEqual(body.voice_settings.speed, 1.1);
+  assert.deepStrictEqual(got, [1, 2, 3, 4]);
+  assert.strictEqual(t2.PCM_RATE, 24000);
+  s.close();
+  delete process.env.JMC_ELEVEN_URL;
+  delete require.cache[require.resolve('../tts')];
+  void tts;
+});

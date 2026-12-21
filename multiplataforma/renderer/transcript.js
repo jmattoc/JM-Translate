@@ -84,4 +84,40 @@ class SentenceJoiner {
   get pending() { return this.buf; }
 }
 
-if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * Modo continuo (sin huecos): en vez de esperar la frase entera, envía cada pedazo apenas «se entiende solo».
+ * Un pedazo está listo si termina en . ? ! , ; : o si ya tiene varias palabras y NO termina en una palabra
+ * que deja la idea colgando («el servidor que…», «porque…», «con…»). Si termina colgando, espera el siguiente
+ * pedazo (o el temporizador corto de quien lo usa).
+ */
+const DANGLING = new Set(('que de del el la los las lo le les un una unos unas al a ante con contra en entre hacia hasta para por '
+  + 'sin sobre tras y e o u ni pero sino porque pues como cuando donde mientras si aunque mi mis tu tus su sus nuestro nuestra '
+  + 'este esta estos estas ese esa esos esas muy más mas se me te nos ya no cual cuyo cuya quien es son está estan están era fue '
+  + 'hay tengo tiene vamos voy va hemos he ha').split(' '));
+
+function strip(w) { return String(w || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zñ0-9]/g, ''); }
+
+class ContinuousChunker {
+  constructor(minWords = 4, maxWords = 18) { this.buf = ''; this.minWords = minWords; this.maxWords = maxWords; }
+  /** ¿El texto deja la idea colgando? (termina en artículo, preposición, conjunción…) */
+  static dangling(text) {
+    const t = String(text || '').trim();
+    if (!t || /[.?!…,;:]["»”]?$/.test(t)) return false;
+    const words = t.split(/\s+/);
+    return DANGLING.has(strip(words[words.length - 1]));
+  }
+  add(text) {
+    const t = String(text || '').trim();
+    if (!t) return null;
+    this.buf = this.buf ? this.buf + ' ' + t : t;
+    const n = this.buf.split(/\s+/).length;
+    if (/[.?!…]["»”]?$/.test(this.buf)) return this.flush();
+    if (n >= this.maxWords) return this.flush();
+    if (n >= this.minWords && !ContinuousChunker.dangling(this.buf)) return this.flush();
+    return null;
+  }
+  flush() { const t = this.buf; this.buf = ''; return t || null; }
+  get pending() { return this.buf; }
+}
+
+if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, ContinuousChunker, deepgramUrl, DEEPGRAM_PARAMS };

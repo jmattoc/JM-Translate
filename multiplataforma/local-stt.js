@@ -29,9 +29,13 @@ function modelsReady(modelsDir) {
 const msg = (text, isFinal) => ({ type: 'Results', is_final: isFinal, speech_final: false, channel: { alternatives: [{ transcript: text }] } });
 
 class LocalStt {
-  constructor(modelsDir, onMessage, sherpa = require('sherpa-onnx-node')) {
+  // opts.minSilence: segundos de silencio para cortar un pedazo (0.4 normal; ~0.28 en modo continuo).
+  // opts.firstInterim: segundos de voz antes del primer texto provisional (sirve para detectar rápido que el otro habla).
+  constructor(modelsDir, onMessage, sherpa = require('sherpa-onnx-node'), opts = {}) {
     const p = modelPaths(modelsDir);
     this.onMessage = onMessage;
+    this.firstInterim = Math.round(RATE * (opts.firstInterim || 1.0));
+    this.interimCount = 0;
     this.recognizer = new sherpa.OfflineRecognizer({
       featConfig: { sampleRate: RATE, featureDim: 80 },
       modelConfig: {
@@ -43,7 +47,7 @@ class LocalStt {
       },
     });
     this.vad = new sherpa.Vad({
-      sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: 0.4, maxSpeechDuration: 6, windowSize: 512 },
+      sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: opts.minSilence || 0.4, maxSpeechDuration: opts.maxSpeech || 6, windowSize: 512 },
       sampleRate: RATE,
       numThreads: 1,
     }, 60);
@@ -86,8 +90,9 @@ class LocalStt {
     }
     this.pending = all.slice(off);
 
-    if (this.speechLen > 0 && this.sinceInterim >= INTERIM_EVERY) {
+    if (this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? INTERIM_EVERY : this.firstInterim)) {
       this.sinceInterim = 0;
+      this.interimCount++;
       const text = this.decode(concat(this.speech, this.speechLen));
       if (text) this.onMessage(msg(text, false));
     }
@@ -114,6 +119,7 @@ class LocalStt {
       this.speech = [];
       this.speechLen = 0;
       this.sinceInterim = 0;
+      this.interimCount = 0;
       const text = this.decode(seg.samples);
       if (text) {
         this.spoke = true;

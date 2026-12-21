@@ -194,8 +194,8 @@ function speakText(text, rate) {
 function onDeepgram(msg) {
   if (speaking) return;
   for (const ev of state.handle(msg)) {
-    if (ev.type === 'interim') { $('interim').textContent = ev.text; if (window.noteSystemAudio) window.noteSystemAudio(ev.text); }
-    else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
+    if (ev.type === 'interim') { $('interim').textContent = ev.text; if (window.noteSystemAudio) window.noteSystemAudio(ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); }
+    else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
     else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
   }
 }
