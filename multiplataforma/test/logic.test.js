@@ -278,3 +278,20 @@ test('risa detectada por el sonido: pasa sola o después de tu frase traducida',
   assert.strictEqual(out[1].where, 'despues');
   assert.ok(out[0].laughing);
 });
+
+test('solo mi voz: una voz ya descartada (celular, tele) no vuelve a colarse aunque se parezca', () => {
+  const { LocalStt } = require('../local-stt');
+  // «embedding» = [x, y] según el primer valor del audio: 1 = tú, -1 = celular claro, 0.5 = celular parecido a ti
+  const emb = v => (v > 0.9 ? [1, 0] : v < -0.9 ? [0, 1] : [0.55, 0.835]);
+  const fake = {
+    OfflineRecognizer: class { createStream() { return { acceptWaveform() {} }; } decode() {} getResult() { return { text: 'hola' }; } },
+    Vad: class {},
+    SpeakerEmbeddingExtractor: class { createStream() { const s = { acceptWaveform: o => { s.v = o.samples[0]; }, inputFinished() {} }; return s; } compute(s) { return emb(s.v); } },
+  };
+  const stt = new LocalStt('/no', () => {}, fake, { voicePrint: [1, 0], minScore: 0.34 });
+  assert.strictEqual(stt.isMe(new Float32Array(16000).fill(1)).me, true);
+  assert.strictEqual(stt.isMe(new Float32Array(16000).fill(-1)).me, false);     // el celular, claro: se aprende
+  const r = stt.isMe(new Float32Array(16000).fill(0.5));                         // el celular de nuevo, pero parecido a ti (0.55)
+  assert.strictEqual(r.me, false, 'se parece más a la voz del celular que ya conoce');
+  assert.strictEqual(stt.isMe(new Float32Array(16000).fill(1)).me, true);       // tú sigues pasando
+});

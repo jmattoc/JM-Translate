@@ -133,7 +133,7 @@ function onContMessage(m) {
   if (m.type === 'Info') { window.jmc.log('MIVOZ ' + m.text); return; }
   if (m.type === 'NonSpeech') return contPassLaugh(m);
   if (m.type === 'NonSpeechSkip') { window.jmc.log(`MIVOZ sonido sin palabras no pasó (${m.secs}s, ${m.db} dB, parecido ${m.score}) [${m.text}]`); return; }
-  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
+  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}${m.other !== undefined ? ', parecido a otra voz ' + m.other : ''}) [${m.text}]`); return; }
   if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();

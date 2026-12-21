@@ -167,7 +167,7 @@ class LocalStt {
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
       const text = this.decode(samples);
-      if (text) { const m = msg(text, false); const who = this.isMe(samples); if (who) Object.assign(m, who); m.prosody = prosody(samples, text); this.onMessage(m); }
+      if (text) { const m = msg(text, false); const who = this.isMe(samples, false); if (who) Object.assign(m, who); m.prosody = prosody(samples, text); this.onMessage(m); }
     }
     if (this.spoke && this.silence >= TURN_END_SILENCE) {
       this.spoke = false;
@@ -222,10 +222,18 @@ class LocalStt {
   }
 
   /** ¿Este audio es tu voz? null si no hay huella; { me, score } si la hay. Tramos de menos de 0.4 s no se juzgan. */
-  isMe(samples) {
+  isMe(samples, learn = true) {
     if (!this.myPrint || !this.print || samples.length < RATE * 0.4) return null;
-    const score = cosine(this.print.embed(samples), this.myPrint);
-    return { me: score >= this.minScore, score: Math.round(score * 100) / 100 };
+    const emb = this.print.embed(samples);
+    const score = cosine(emb, this.myPrint);
+    // Voces que NO son tuyas (celular, tele, otra persona): se van guardando. Para traducir, el tramo tiene que
+    // parecerse más a ti que a cualquiera de ellas (con un margen), así una voz ya descartada no vuelve a colarse.
+    const others = this.others || (this.others = []);
+    let other = -1;
+    for (const o of others) other = Math.max(other, cosine(emb, o));
+    const me = score >= this.minScore && (other < 0 || score > other + 0.08);
+    if (learn && score < 0.25 && samples.length >= RATE * 0.8) { others.push(emb); if (others.length > 40) others.shift(); }
+    return { me, score: Math.round(score * 100) / 100, other: other < 0 ? undefined : Math.round(other * 100) / 100 };
   }
 
   flushSegments() {
@@ -249,7 +257,7 @@ class LocalStt {
             const r = this.laugh.region(seg.samples);
             if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
             else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
-            const m = msg(text, true); const who = this.isMe(seg.samples); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true;
+            const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true;
             if (!who || who.me) { this.spoke = true; this.onMessage(m); }
           }
           if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
@@ -265,7 +273,7 @@ class LocalStt {
       // Sonido sin palabras que no es risa («mmm», «ah»), tuyo: también pasa tal cual.
       if (this.passNonSpeech && isNonSpeech(text)) {
         const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
-        const who = this.isMe(seg.samples);
+        const who = this.isMe(seg.samples, false);
         // Una risa no se parece tanto a tu voz hablando: para estos sonidos basta un parecido de 0.15.
         const mine = !who || who.score >= 0.15;
         if (secs < 0.3 || secs > 5 || p.db <= -45 || !mine) {
@@ -279,7 +287,7 @@ class LocalStt {
       }
       if (text) {
         const who = this.isMe(seg.samples);
-        if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score }); continue; } // otra voz: no se traduce
+        if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score, other: who.other }); continue; } // otra voz: no se traduce
         this.spoke = true;
         this.lastSpeechAt = Date.now();
         const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text);
