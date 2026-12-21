@@ -76,6 +76,7 @@ async function synthesize(cfg, text) {
   if (!res.ok) {
     // Si la voz profesional falla, se sigue con tu voz instantánea y el modelo rápido: la frase no se pierde.
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
+      if (module.exports.onProFail) try { module.exports.onProFail(res.status); } catch { /* */ }
       return synthesize({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text);
     }
     throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
@@ -105,6 +106,7 @@ async function synthesizeStream(cfg, text, onChunk, opts = {}) {
   const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
   if (!res.ok) {
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
+      if (module.exports.onProFail) try { module.exports.onProFail(res.status); } catch { /* */ }
       return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk, opts);
     }
     throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');

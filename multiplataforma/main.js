@@ -382,6 +382,14 @@ app.whenReady().then(() => {
   // La voz clonada vive en tu cuenta de ElevenLabs: en otra computadora basta pegar la clave y se encuentra sola.
   // Si aparece tu voz profesional (cuando ElevenLabs termina de entrenarla), se cambia sola a esa.
   let lastVoiceCheck = 0;
+  // Tu voz profesional falló (p. ej. la borraste para grabarla de nuevo): se pasa una sola vez a la instantánea
+  // y se vuelve a buscar en tu cuenta, así encuentra sola la nueva profesional cuando ElevenLabs termine de entrenarla.
+  tts.onProFail = status => {
+    if (!cfg.elevenVoicePro) return;
+    logLine(`MIVOZ la voz profesional no respondió (${status}): uso la instantánea`);
+    cfg = { ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }; saveConfig();
+    lastVoiceCheck = 0;
+  };
   async function ensureClonedVoice() {
     if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey || (cfg.elevenVoicePro && cfg.elevenModel === 'eleven_flash_v2_5')) return; // con la PRO en otro modelo, sigue revisando por si llega la de flash
     if (cfg.elevenVoiceId && Date.now() - lastVoiceCheck < 10 * 60 * 1000) return;
