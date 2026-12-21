@@ -35,6 +35,8 @@ if [ ! -f "$M/$P/encoder.int8.onnx" ]; then
   curl -L --fail -C - --retry 20 --retry-delay 3 --speed-limit 20000 --speed-time 20 -o "$M/$P.tar.bz2" "$BASE/$P.tar.bz2" && tar xjf "$M/$P.tar.bz2" -C "$M" && rm -f "$M/$P.tar.bz2"
 fi
 
+# Cierra el JM Copilot que esté abierto (así siempre queda la versión nueva, una sola ventana)
+pkill -f "multiplataforma/node_modules/electron/dist/Electron.app" 2>/dev/null && sleep 2
 echo "Abriendo JM Copilot…"
 # Se abre como app propia (no desde Terminal) para que macOS use el permiso de «Electron»
 # en Grabación de pantalla y audio del sistema, y no se lo pida a Terminal.
