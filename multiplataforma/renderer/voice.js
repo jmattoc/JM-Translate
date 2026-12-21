@@ -647,6 +647,9 @@ function initVoice() {
   $('voiceTestBtn').onclick = testVoice;
   $('cloneBtn').onclick = toggleClone;
   $('enrollBtn').onclick = toggleEnroll;
+  // Las casillas de «Mi voz» se guardan apenas las cambias (antes solo con «Guardar»: si cerrabas con la X o Esc, no quedaba).
+  ['voiceMonitor', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
+    .forEach(id => { const el = $(id); if (el) el.addEventListener('change', () => { window.jmc.log(`MIVOZ ajuste ${id} = ${el.checked}`); saveVoiceSettings(); }); });
 }
 
 window.addEventListener('DOMContentLoaded', initVoice);
