@@ -130,6 +130,7 @@ function contStop() {
 
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
+  if (m.type === 'Info') { window.jmc.log('MIVOZ ' + m.text); return; }
   if (m.type === 'NonSpeech') return contPassLaugh(m);
   if (m.type === 'NonSpeechSkip') { window.jmc.log(`MIVOZ sonido sin palabras no pasó (${m.secs}s, ${m.db} dB, parecido ${m.score}) [${m.text}]`); return; }
   if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }

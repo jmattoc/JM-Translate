@@ -100,6 +100,7 @@ class LocalStt {
     this.passNonSpeech = !!opts.passNonSpeech; // «Que mi risa pase tal cual»
     this.laugh = null;
     if (this.passNonSpeech && opts.modelsDirForLaugh !== false && LaughDetector.ready(modelsDir)) { try { this.laugh = new LaughDetector(modelsDir, sherpa); } catch (err) { this.laughError = err.message; } }
+    if (this.passNonSpeech) setTimeout(() => onMessage({ type: 'Info', text: this.laugh ? 'detector de risa activo' : 'detector de risa NO activo' + (this.laughError ? ': ' + this.laughError : ' (falta el modelo)') }), 0);
     this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
     this.minScore = opts.minScore || 0.34; // medido 20–21 dic: tu voz real 0.35–0.86, otras voces (TV) -0.07–0.33
     this.print = null;
@@ -143,11 +144,13 @@ class LocalStt {
     all.set(this.pending);
     all.set(f, this.pending.length);
 
+    if (this.laugh) this.watchLaugh(f);
     let off = 0;
     for (; off + 512 <= all.length; off += 512) {
       const win = all.subarray(off, off + 512);
       this.vad.acceptWaveform(win);
       if (this.vad.isDetected()) {
+        this.vadOn = (this.vadOn || 0) + 512;
         this.silence = 0;
         this.speech.push(win.slice());
         this.speechLen += 512;
@@ -170,6 +173,42 @@ class LocalStt {
       this.spoke = false;
       this.onMessage({ type: 'UtteranceEnd' });
     }
+  }
+
+  /**
+   * Detector de risa CONTINUO: escucha todo el audio del micrófono (no solo lo que el filtro de voz llama «habla»,
+   * que muchas veces bota la risa como ruido). Cada 0.4 s mira el último segundo; mientras suene a risa, la junta,
+   * y al terminar la manda tal cual (tu audio real). Si la risa quedó dentro de una frase, la maneja el tramo de voz.
+   */
+  watchLaugh(f) {
+    const W = this.lw || (this.lw = { buf: new Float32Array(RATE * 8), len: 0, since: 0, total: 0, run: null, logAt: 0 });
+    // anillo con los últimos 8 s
+    if (f.length >= W.buf.length) { W.buf.set(f.subarray(f.length - W.buf.length)); W.len = W.buf.length; }
+    else { const keep = Math.min(W.len, W.buf.length - f.length); W.buf.copyWithin(0, W.len - keep, W.len); W.buf.set(f, keep); W.len = keep + f.length; }
+    W.total += f.length; W.since += f.length;
+    if (W.since < RATE * 0.4 || W.len < RATE) return;
+    W.since = 0;
+    const win = W.buf.subarray(W.len - RATE, W.len);
+    const db = prosody(win, '').db;
+    const L = db > -48 ? this.laugh.score(win) : 0;
+    if (L >= 0.15 && Date.now() - W.logAt > 1500) { W.logAt = Date.now(); this.onMessage({ type: 'Info', text: `risa? ${Math.round(L * 100) / 100} (${db} dB, habla ${this.vad.isDetected() ? 'sí' : 'no'})` }); }
+    const vadNow = this.vadOn || 0; this.vadOn = 0;
+    if (L >= 0.3 && db > -45) {
+      if (!W.run) W.run = { start: W.total - RATE, end: W.total, peak: L, speech: 0, checks: 0 };
+      W.run.end = W.total; W.run.peak = Math.max(W.run.peak, L); W.run.checks++; if (vadNow > RATE * 0.25) W.run.speech++;
+      if (W.total - W.run.start < RATE * 5) return; // sigue riéndose: espera (hasta 5 s)
+    }
+    if (!W.run) return;
+    const run = W.run; W.run = null;
+    const from = Math.max(run.start, W.total - W.len), len = Math.min(run.end - from, RATE * 5);
+    if (len < RATE * 0.3) return;
+    const startIdx = W.len - (W.total - from);
+    const clip = W.buf.slice(startIdx, startIdx + len);
+    const pcm = new Int16Array(clip.length);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(clip[i] * 32767)));
+    this.lastLaughAt = Date.now();
+    const where = this.speechLen > 0 || Date.now() - (this.lastSpeechAt || 0) < 1500 ? 'despues' : 'sola';
+    this.onMessage({ type: 'NonSpeech', kind: 'risa', where, src: 'continuo', text: '', secs: Math.round(len / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(run.peak * 100) / 100, pcm });
   }
 
   /** Pulsar para hablar: soltaste la tecla, la frase termina ya, sin esperar el silencio. */
@@ -213,7 +252,9 @@ class LocalStt {
             const m = msg(text, true); const who = this.isMe(seg.samples); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true;
             if (!who || who.me) { this.spoke = true; this.onMessage(m); }
           }
+          if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
           if (clip && clip.length <= RATE * 5) {
+            this.lastLaughAt = Date.now();
             const pcm = new Int16Array(clip.length);
             for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(clip[i] * 32767)));
             this.onMessage({ type: 'NonSpeech', kind: 'risa', where, text, secs: Math.round(clip.length / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(L * 100) / 100, pcm });
@@ -240,6 +281,7 @@ class LocalStt {
         const who = this.isMe(seg.samples);
         if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score }); continue; } // otra voz: no se traduce
         this.spoke = true;
+        this.lastSpeechAt = Date.now();
         const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text);
         this.onMessage(m);
       }
