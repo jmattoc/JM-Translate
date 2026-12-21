@@ -15,6 +15,14 @@ async function fail(res, who) {
   return new Error(`${who} respondió ${res.status}${detail ? ': ' + detail : ''}`);
 }
 
+// Tono de tu voz clonada. «calm» es el predeterminado: más estable y menos copia de la energía de la muestra,
+// así no suena intensa ni como gritando. (ElevenLabs lee el texto: no copia el tono con que tú hablas.)
+const VOICE_TONES = {
+  calm: { stability: 0.75, similarity_boost: 0.7, style: 0, use_speaker_boost: false },
+  normal: { stability: 0.6, similarity_boost: 0.78, style: 0, use_speaker_boost: true },
+  expressive: { stability: 0.45, similarity_boost: 0.85, style: 0.2, use_speaker_boost: true },
+};
+
 function buildElevenRequest(cfg, text) {
   const voice = cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE;
   const model = cfg.elevenModel || 'eleven_flash_v2_5';
@@ -28,7 +36,7 @@ function buildElevenRequest(cfg, text) {
         text,
         model_id: model,
         language_code: cfg.ttsLang || 'en',
-        voice_settings: { stability: 0.5, similarity_boost: 0.85, speed: cfg.voiceSpeed || 1.0 },
+        voice_settings: { ...(VOICE_TONES[cfg.voiceTone2] || VOICE_TONES.calm), speed: cfg.voiceSpeed || 1.0 },
       }),
     },
   };
@@ -44,7 +52,7 @@ function buildOpenAiRequest(cfg, text) {
         model: 'gpt-4o-mini-tts',
         voice: cfg.openaiVoice || 'onyx',
         input: text,
-        instructions: 'Calm, confident professional on a work video call. Natural pace.',
+        instructions: cfg.voiceTone2 === 'expressive' ? 'Warm, friendly professional on a work video call. Natural pace.' : 'Calm, relaxed, soft-spoken professional on a work video call. Conversational volume, never loud. Natural pace.',
         response_format: 'mp3',
         speed: cfg.voiceSpeed || 1.0,
       }),
@@ -166,4 +174,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

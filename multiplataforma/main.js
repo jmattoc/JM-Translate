@@ -51,6 +51,7 @@ const DEFAULTS = {
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
+  voiceTone2: 'calm',        // tono de tu voz clonada: calm (predeterminado), normal, expressive
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
