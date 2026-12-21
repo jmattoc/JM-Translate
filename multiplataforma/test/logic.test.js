@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl } = require('../renderer/transcript.js');
+const { prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl } = require('../renderer/transcript.js');
 
 const res = (text, is_final, speech_final = false) => ({ type: 'Results', is_final, speech_final, channel: { alternatives: [{ transcript: text }] } });
 
@@ -226,4 +226,28 @@ test('solo mi voz: con huella guardada, otra voz no se traduce', () => {
   assert.strictEqual(stt.isMe(new Float32Array(3000).fill(-1)), null); // muy corto: no se juzga
   assert.strictEqual(new LocalStt('/no', () => {}, fake, {}).isMe(new Float32Array(16000)), null); // sin huella: todo pasa
   assert.ok(Math.abs(cosine([1, 0], [1, 0]) - 1) < 1e-9);
+});
+
+test('tu forma de hablar: rápido/lento y bajito/con energía cambian la voz en inglés', () => {
+  let r = prosodyStyle({ wps: 3, db: -25, secs: 2 }, null, 'calm');
+  assert.deepStrictEqual([r.speed, r.tone], [1, 'calm']);                 // primera frase: es tu forma normal
+  let base = r.base;
+  for (let i = 0; i < 5; i++) base = prosodyStyle({ wps: 3, db: -25, secs: 2 }, base, 'normal').base;
+  r = prosodyStyle({ wps: 4.5, db: -25, secs: 2 }, base, 'normal');
+  assert.ok(r.speed > 1.05, 'más rápido');
+  assert.strictEqual(r.tone, 'normal');
+  r = prosodyStyle({ wps: 2, db: -33, secs: 2 }, base, 'normal');
+  assert.ok(r.speed < 1, 'más pausado');
+  assert.strictEqual(r.tone, 'calm');                                       // bajito → calmado
+  r = prosodyStyle({ wps: 3, db: -17, secs: 2 }, base, 'normal');
+  assert.strictEqual(r.tone, 'expressive');                                 // con energía → expresivo
+  assert.strictEqual(prosodyStyle({ wps: 3, db: -20, secs: 0.3 }, base, 'calm').speed, 1); // tramo muy corto: no se ajusta
+});
+
+test('medir cómo hablaste: palabras por segundo y volumen', () => {
+  const { prosody } = require('../local-stt');
+  const p = prosody(new Float32Array(32000).fill(0.1), 'uno dos tres cuatro');
+  assert.strictEqual(p.wps, 2);
+  assert.strictEqual(p.db, -20);
+  assert.strictEqual(p.secs, 2);
 });

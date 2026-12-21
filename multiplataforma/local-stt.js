@@ -47,6 +47,16 @@ function modelsReady(modelsDir) {
   return Object.values(modelPaths(modelsDir)).every(p => fs.existsSync(p));
 }
 
+/** Cómo hablaste ese tramo: palabras por segundo y volumen (dB). Sirve para que tu voz en inglés acompañe tu ánimo. */
+function prosody(samples, text) {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+  const rms = Math.sqrt(sum / Math.max(1, samples.length));
+  const secs = samples.length / RATE;
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  return { wps: secs > 0.3 ? Math.round((words / secs) * 100) / 100 : 0, db: rms > 0 ? Math.round(20 * Math.log10(rms) * 10) / 10 : -90, secs: Math.round(secs * 10) / 10 };
+}
+
 const msg = (text, isFinal) => ({ type: 'Results', is_final: isFinal, speech_final: false, channel: { alternatives: [{ transcript: text }] } });
 
 class LocalStt {
@@ -122,7 +132,7 @@ class LocalStt {
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
       const text = this.decode(samples);
-      if (text) { const m = msg(text, false); const who = this.isMe(samples); if (who) Object.assign(m, who); this.onMessage(m); }
+      if (text) { const m = msg(text, false); const who = this.isMe(samples); if (who) Object.assign(m, who); m.prosody = prosody(samples, text); this.onMessage(m); }
     }
     if (this.spoke && this.silence >= TURN_END_SILENCE) {
       this.spoke = false;
@@ -160,7 +170,7 @@ class LocalStt {
         const who = this.isMe(seg.samples);
         if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score }); continue; } // otra voz: no se traduce
         this.spoke = true;
-        const m = msg(text, true); if (who) Object.assign(m, who);
+        const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text);
         this.onMessage(m);
       }
     }
@@ -174,4 +184,4 @@ function concat(chunks, len) {
   return out;
 }
 
-module.exports = { LocalStt, VoicePrint, cosine, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };
+module.exports = { LocalStt, VoicePrint, cosine, prosody, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };

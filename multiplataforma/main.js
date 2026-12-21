@@ -51,7 +51,8 @@ const DEFAULTS = {
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
-  voiceTone2: 'calm',        // tono de tu voz clonada: calm (predeterminado), normal, expressive
+  voiceTone2: 'calm',
+  voiceProsody: true,        // tu voz en inglés acompaña tu forma de hablar (más rápido/lento, más calmado/expresivo)        // tono de tu voz clonada: calm (predeterminado), normal, expressive
 };
 
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
@@ -360,7 +361,8 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     let seg = 0, firstAudio = 0;
     const jobs = [];
-    const ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.2, Math.max(0.7, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
+    let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.2, Math.max(0.7, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
+    if (opts.tone && require('./tts').VOICE_TONES[opts.tone]) ttsCfg = { ...ttsCfg, voiceTone2: opts.tone };
     try {
       const r = await ai.speakAsStream(cfg, spanish, context, en => {
         const n = seg++;

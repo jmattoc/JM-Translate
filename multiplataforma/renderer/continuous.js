@@ -9,7 +9,7 @@
 // Usa funciones de voice.js (voice, addVoiceLine, isEcho, looksEnglish, onVoiceStream, waitSeg, streamJobs, voiceUi).
 
 const contOn = () => cfg.voiceContinuous !== false && typeof AudioContext !== 'undefined';
-const cont = { early: new EarlyCommit(), chunker: new ContinuousChunker(), timer: null, gen: 0, prevEn: '', prevAt: 0, player: null, rec: null, tick: null };
+const cont = { prosody: null, pbase: null, early: new EarlyCommit(), chunker: new ContinuousChunker(), timer: null, gen: 0, prevEn: '', prevAt: 0, player: null, rec: null, tick: null };
 const CONT_WAIT_MS = 700;      // si el pedazo quedó colgando («el servidor que…»), espera esto por si sigues
 const CONT_PCM_RATE = 24000;    // igual que tts.PCM_RATE
 
@@ -120,6 +120,7 @@ function onContMessage(m) {
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
   if (!text) return;
+  if (m.prosody && m.me !== false) cont.prosody = m.prosody; // cómo estás hablando ahora
   if (m.is_final && m.score !== undefined) window.jmc.log(`MIVOZ tu voz (${m.score})`);
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
@@ -149,13 +150,17 @@ function contSend(text) {
   // Si el pedazo anterior fue hace poco y no cerró la idea, el nuevo lo continúa.
   const prev = Date.now() - cont.prevAt < 3500 && cont.prevEn && !/[.?!]["”]?$/.test(cont.prevEn) ? cont.prevEn.split(/\s+/).slice(-25).join(' ') : '';
   const backlog = cont.player.backlog();
-  const speed = backlog > 4 ? 1.15 : backlog > 2.5 ? 1.08 : 1; // vamos atrasados: un poquito más rápido para alcanzar
+  const catchUp = backlog > 4 ? 1.15 : backlog > 2.5 ? 1.08 : 1; // vamos atrasados: un poquito más rápido para alcanzar
+  // Tu forma de hablar (velocidad y energía) → velocidad y tono de tu voz en inglés.
+  let style = { speed: 1, tone: cfg.voiceTone2 || 'calm' };
+  if (cfg.voiceProsody !== false && cont.prosody) { style = prosodyStyle(cont.prosody, cont.pbase, cfg.voiceTone2 || 'calm'); cont.pbase = style.base; }
+  const speed = Math.max(catchUp, style.speed);
   const line = addVoiceLine(text, '', 0);
   const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
-  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, speed }).catch(err => ({ error: err.message }))
+  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {
@@ -186,7 +191,7 @@ function contSend(text) {
     const left = cont.player ? cont.player.backlog() : 0;
     setTimeout(() => line.done(), left * 1000);
     if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
-    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}${prev ? ', continúa' : ''})`);
+    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''})`);
   });
 }
 

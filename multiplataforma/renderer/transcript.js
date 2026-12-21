@@ -159,4 +159,25 @@ class EarlyCommit {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * Tu forma de hablar → cómo suena tu voz en inglés. Se compara con TU promedio (que se va aprendiendo):
+ * más rápido que lo normal → voz un poco más rápida; más lento → más pausada.
+ * más bajito → tono calmado; con más energía → expresivo; normal → el tono que elegiste en Ajustes.
+ * base: { wps, db, n } (se actualiza y se devuelve).
+ */
+function prosodyStyle(p, base, chosenTone = 'calm') {
+  const b = base && base.n ? { ...base } : { wps: 0, db: 0, n: 0 };
+  if (!p || !p.wps || p.secs < 0.6) return { speed: 1, tone: chosenTone, base: b };
+  if (!b.n) { b.wps = p.wps; b.db = p.db; }
+  const rate = p.wps / (b.wps || p.wps);
+  const loud = p.db - b.db;
+  const speed = Math.min(1.12, Math.max(0.9, Math.round((1 + (rate - 1) * 0.5) * 100) / 100));
+  const tone = loud <= -5 ? 'calm' : loud >= 5 ? 'expressive' : chosenTone;
+  const a = b.n < 5 ? 0.5 : 0.15; // al inicio aprende rápido, luego se estabiliza
+  b.wps = b.wps + (p.wps - b.wps) * a;
+  b.db = b.db + (p.db - b.db) * a;
+  b.n++;
+  return { speed, tone, base: b };
+}
+
+if (typeof module !== 'undefined') module.exports = { prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };

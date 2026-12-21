@@ -515,6 +515,7 @@ async function loadVoiceSettings() {
   $('voiceSuggest').checked = cfg.voiceSuggest !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
   $('voiceTone2').value = cfg.voiceTone2 || 'calm';
+  $('voiceProsody').checked = cfg.voiceProsody !== false;
   $('cloneInfo').textContent = cfg.elevenVoiceId ? '✅ Tu voz clonada está lista.' : 'Aún sin clonar: se usa una voz estándar.';
   const sel = $('voiceOutput');
   sel.innerHTML = '';
@@ -556,6 +557,7 @@ async function saveVoiceSettings() {
     voiceSuggest: $('voiceSuggest').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
     voiceTone2: $('voiceTone2').value || 'calm',
+    voiceProsody: $('voiceProsody').checked,
   });
   cfg = await window.jmc.getConfig();
   if (window.applyMeeting) window.applyMeeting();
@@ -650,7 +652,7 @@ function initVoice() {
   $('cloneBtn').onclick = toggleClone;
   $('enrollBtn').onclick = toggleEnroll;
   // Las casillas de «Mi voz» se guardan apenas las cambias (antes solo con «Guardar»: si cerrabas con la X o Esc, no quedaba).
-  ['voiceMonitor', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
+  ['voiceProsody', 'voiceMonitor', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
     .concat(['voiceTone2', 'voiceSpeed']).forEach(id => { const el = $(id); if (el) el.addEventListener('change', () => { window.jmc.log(`MIVOZ ajuste ${id} = ${el.type === "checkbox" ? el.checked : el.value}`); saveVoiceSettings(); }); });
 }
 
