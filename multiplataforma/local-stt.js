@@ -70,7 +70,7 @@ class LocalStt {
     // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
     this.passNonSpeech = !!opts.passNonSpeech; // «Que mi risa pase tal cual»
     this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
-    this.minScore = opts.minScore || 0.38; // medido 20 dic: tu voz real 0.42–0.49, otras voces (TV) 0.14–0.33
+    this.minScore = opts.minScore || 0.34; // medido 20–21 dic: tu voz real 0.35–0.86, otras voces (TV) -0.07–0.33
     this.print = null;
     if (this.myPrint) { try { this.print = new VoicePrint(modelsDir, sherpa); } catch (err) { this.myPrint = null; this.printError = err.message; } }
     this.interimCount = 0;
@@ -171,7 +171,11 @@ class LocalStt {
       if (this.passNonSpeech && isNonSpeech(text)) {
         const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
         const who = this.isMe(seg.samples);
-        if (secs >= 0.3 && secs <= 5 && p.db > -42 && (!who || who.me)) {
+        // Una risa no se parece tanto a tu voz hablando: para estos sonidos basta un parecido de 0.15.
+        const mine = !who || who.score >= 0.15;
+        if (secs < 0.3 || secs > 5 || p.db <= -45 || !mine) {
+          this.onMessage({ type: 'NonSpeechSkip', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score });
+        } else {
           const pcm = new Int16Array(seg.samples.length);
           for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(seg.samples[i] * 32767)));
           this.onMessage({ type: 'NonSpeech', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score, pcm });

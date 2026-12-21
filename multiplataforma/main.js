@@ -303,7 +303,7 @@ app.whenReady().then(() => {
   function myVoiceOpts() {
     if (cfg.onlyMyVoice === false || !cfg.voicePrint) return {};
     if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) { logLine('MIVOZ falta el modelo de huella de voz: abre «Iniciar JM Copilot» para descargarlo'); return {}; }
-    return { voicePrint: cfg.voicePrint, minScore: cfg.myVoiceScore || 0.38 };
+    return { voicePrint: cfg.voicePrint, minScore: cfg.myVoiceScore || 0.34 };
   }
   // Registrar tu huella de voz (Ajustes → «Registrar mi voz»).
   ipcMain.handle('voice:enroll', async (_e, buf) => (await ensureSpeakerModel()) ? enroll(buf) : { ok: false, error: 'No pude bajar el reconocedor de voz (revisa internet y vuelve a intentar).' });
