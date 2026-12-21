@@ -302,6 +302,7 @@ function isEcho(text) {
 function onVoiceMessage(m) {
   if (!voice.on) return;
   if (contOn()) return onContMessage(m); // modo continuo (continuous.js)
+  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
   if (pttOn()) return onPttMessage(m);
   if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
   if (m.type !== 'Results') return;
@@ -508,6 +509,8 @@ async function loadVoiceSettings() {
   $('voiceStream').checked = cfg.voiceStream !== false;
   $('voiceContinuous').checked = cfg.voiceContinuous !== false;
   $('hearSpanish').checked = !!cfg.hearSpanish;
+  $('onlyMyVoice').checked = cfg.onlyMyVoice !== false;
+  $('enrollInfo').textContent = cfg.voicePrint ? '✅ Tu voz está registrada: solo se traduce tu voz.' : 'Aún sin registrar: se traduce cualquier voz en español que entre al micrófono.';
   $('voiceBargeIn').checked = cfg.voiceBargeIn !== false;
   $('voiceSuggest').checked = cfg.voiceSuggest !== false;
   $('voiceSpeed').value = String(cfg.voiceSpeed || 1);
@@ -547,6 +550,7 @@ async function saveVoiceSettings() {
     voiceStream: $('voiceStream').checked,
     voiceContinuous: $('voiceContinuous').checked,
     hearSpanish: $('hearSpanish').checked,
+    onlyMyVoice: $('onlyMyVoice').checked,
     voiceBargeIn: $('voiceBargeIn').checked,
     voiceSuggest: $('voiceSuggest').checked,
     voiceSpeed: Number($('voiceSpeed').value) || 1,
@@ -596,6 +600,28 @@ async function toggleClone() {
   } catch (err) { $('cloneInfo').textContent = '⚠ ' + err.message; }
 }
 
+// «Registrar mi voz»: 20 s hablando normal. Después, solo tu voz se traduce (lo de otras personas se ignora).
+async function toggleEnroll() {
+  if (!voice.enrollRec) {
+    try { voice.enrollRec = await recordMic(); } catch (err) { $('enrollInfo').textContent = 'Micrófono: ' + err.message; return; }
+    let s = 0;
+    $('enrollInfo').textContent = 'Habla normal en español, como en una reunión (cuenta qué hiciste hoy). Solo tú, sin otras voces cerca.';
+    $('enrollBtn').textContent = '⏹ Terminar (0 s)';
+    voice.enrollTimer = setInterval(() => { s++; $('enrollBtn').textContent = `⏹ Terminar (${s} s${s < 20 ? ', mínimo 20' : ''})`; if (s >= 40) toggleEnroll(); }, 1000);
+    return;
+  }
+  clearInterval(voice.enrollTimer);
+  const rec = voice.enrollRec; voice.enrollRec = null;
+  $('enrollBtn').textContent = '🎙 Registrar mi voz (20 s)';
+  const buf = await rec.stop();
+  if (buf.byteLength < 16000 * 2 * 15) { $('enrollInfo').textContent = 'Muy corto: habla al menos 20 segundos.'; return; }
+  $('enrollInfo').textContent = 'Guardando tu huella de voz…';
+  const r = await window.jmc.voiceEnroll(buf).catch(err => ({ ok: false, error: err.message }));
+  cfg = await window.jmc.getConfig();
+  $('onlyMyVoice').checked = cfg.onlyMyVoice !== false;
+  $('enrollInfo').textContent = r.ok ? '✅ Listo: desde ahora solo se traduce tu voz. (Si «Mi voz» estaba encendida, apágala y préndela.)' : '⚠ ' + r.error;
+}
+
 function initVoice() {
   $('voiceBtn').onclick = toggleVoice;
   window.jmc.onVoiceHotkey(toggleVoice);
@@ -617,6 +643,7 @@ function initVoice() {
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });
   $('voiceTestBtn').onclick = testVoice;
   $('cloneBtn').onclick = toggleClone;
+  $('enrollBtn').onclick = toggleEnroll;
 }
 
 window.addEventListener('DOMContentLoaded', initVoice);

@@ -35,6 +35,10 @@ if [ ! -f "$M/$P/encoder.int8.onnx" ]; then
   curl -L --fail -C - --retry 20 --retry-delay 3 --speed-limit 20000 --speed-time 20 -o "$M/$P.tar.bz2" "$BASE/$P.tar.bz2" && tar xjf "$M/$P.tar.bz2" -C "$M" && rm -f "$M/$P.tar.bz2"
 fi
 
+# Huella de voz para «Solo traducir mi voz» (~26 MB, solo la primera vez)
+SPK=wespeaker_en_voxceleb_resnet34_LM.onnx
+[ -f "$M/$SPK" ] || { echo "Descargando el reconocedor de tu voz (~26 MB)…"; curl -L --fail --retry 5 -o "$M/$SPK" "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SPK"; }
+
 # Cierra el JM Copilot que esté abierto (así siempre queda la versión nueva, una sola ventana)
 pkill -f "multiplataforma/node_modules/electron/dist/Electron.app" 2>/dev/null && sleep 2
 echo "Abriendo JM Copilot…"

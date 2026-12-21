@@ -101,6 +101,7 @@ function contStop() {
 
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
+  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
   if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
@@ -108,6 +109,7 @@ function onContMessage(m) {
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
     // Hablas seguido sin pausa: lo que ya es seguro sale a traducir ahora, sin esperar a que pares.
+    if (m.me === false) return; // lo que va hablando no es tu voz: no se adelanta nada
     const early = cont.early.interim(text);
     if (early) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + early : early); }
     return;

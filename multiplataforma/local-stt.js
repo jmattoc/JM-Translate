@@ -8,6 +8,27 @@ const path = require('path');
 
 const RATE = 16000;
 const MODEL_DIR_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+const SPEAKER_MODEL = 'wespeaker_en_voxceleb_resnet34_LM.onnx'; // reconoce QUIÉN habla (huella de voz), ~26 MB
+
+function cosine(a, b) {
+  let d = 0, x = 0, y = 0;
+  for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; }
+  return x && y ? d / Math.sqrt(x * y) : 0;
+}
+
+/** Huella de voz: un vector por tramo de audio. Sirve para «Solo traducir mi voz». */
+class VoicePrint {
+  constructor(modelsDir, sherpa = require('sherpa-onnx-node')) {
+    this.ex = new sherpa.SpeakerEmbeddingExtractor({ model: path.join(modelsDir, SPEAKER_MODEL), numThreads: 2, debug: false });
+  }
+  static ready(modelsDir) { return fs.existsSync(path.join(modelsDir, SPEAKER_MODEL)); }
+  embed(samples) {
+    const st = this.ex.createStream();
+    st.acceptWaveform({ samples, sampleRate: RATE });
+    st.inputFinished();
+    return Array.from(this.ex.compute(st));
+  }
+}
 const INTERIM_EVERY = RATE * 1.0;   // texto provisional cada ~1 s de voz
 const TURN_END_SILENCE = RATE * 1.0; // 1 s de silencio = terminó de hablar
 
@@ -36,6 +57,11 @@ class LocalStt {
     this.onMessage = onMessage;
     this.firstInterim = Math.round(RATE * (opts.firstInterim || 1.0));
     this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
+    // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
+    this.myPrint = opts.voicePrint && opts.voicePrint.length ? opts.voicePrint : null;
+    this.minScore = opts.minScore || 0.5;
+    this.print = null;
+    if (this.myPrint) { try { this.print = new VoicePrint(modelsDir, sherpa); } catch (err) { this.myPrint = null; this.printError = err.message; } }
     this.interimCount = 0;
     this.recognizer = new sherpa.OfflineRecognizer({
       featConfig: { sampleRate: RATE, featureDim: 80 },
@@ -94,8 +120,9 @@ class LocalStt {
     if (this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
-      const text = this.decode(concat(this.speech, this.speechLen));
-      if (text) this.onMessage(msg(text, false));
+      const samples = concat(this.speech, this.speechLen);
+      const text = this.decode(samples);
+      if (text) { const m = msg(text, false); const who = this.isMe(samples); if (who) Object.assign(m, who); this.onMessage(m); }
     }
     if (this.spoke && this.silence >= TURN_END_SILENCE) {
       this.spoke = false;
@@ -113,6 +140,13 @@ class LocalStt {
     this.onMessage({ type: 'UtteranceEnd', forced: true });
   }
 
+  /** ¿Este audio es tu voz? null si no hay huella; { me, score } si la hay. Tramos de menos de 0.4 s no se juzgan. */
+  isMe(samples) {
+    if (!this.myPrint || !this.print || samples.length < RATE * 0.4) return null;
+    const score = cosine(this.print.embed(samples), this.myPrint);
+    return { me: score >= this.minScore, score: Math.round(score * 100) / 100 };
+  }
+
   flushSegments() {
     while (!this.vad.isEmpty()) {
       const seg = this.vad.front(false); // false: Electron no admite buffers externos
@@ -123,8 +157,11 @@ class LocalStt {
       this.interimCount = 0;
       const text = this.decode(seg.samples);
       if (text) {
+        const who = this.isMe(seg.samples);
+        if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score }); continue; } // otra voz: no se traduce
         this.spoke = true;
-        this.onMessage(msg(text, true));
+        const m = msg(text, true); if (who) Object.assign(m, who);
+        this.onMessage(m);
       }
     }
   }
@@ -137,4 +174,4 @@ function concat(chunks, len) {
   return out;
 }
 
-module.exports = { LocalStt, modelsReady, modelPaths, MODEL_DIR_NAME };
+module.exports = { LocalStt, VoicePrint, cosine, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };

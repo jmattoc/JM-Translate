@@ -208,3 +208,22 @@ test('modo continuo: envía temprano lo seguro mientras sigues hablando, y al fi
   d.interim('les comento que el despliegue de');
   assert.strictEqual(d.interim('les comento que el despliegue de hoy salió bien'), 'les comento que el despliegue'); // no deja «de» colgando
 });
+
+test('solo mi voz: con huella guardada, otra voz no se traduce', () => {
+  const { LocalStt, cosine } = require('../local-stt');
+  // motor falso: el «embedding» es el primer valor del audio (1 = tú, -1 = otra persona)
+  const fake = {
+    OfflineRecognizer: class { createStream() { return { acceptWaveform() {} }; } decode() {} getResult() { return { text: 'hola equipo' }; } },
+    Vad: class {},
+    SpeakerEmbeddingExtractor: class { createStream() { const s = { acceptWaveform: o => { s.v = o.samples[0]; }, inputFinished() {} }; return s; } compute(s) { return [s.v, 1]; } },
+  };
+  const out = [];
+  const stt = new LocalStt('/no', m => out.push(m), fake, { voicePrint: [1, 1], minScore: 0.5 });
+  const me = stt.isMe(new Float32Array(16000).fill(1));
+  const other = stt.isMe(new Float32Array(16000).fill(-1));
+  assert.strictEqual(me.me, true);
+  assert.strictEqual(other.me, false);
+  assert.strictEqual(stt.isMe(new Float32Array(3000).fill(-1)), null); // muy corto: no se juzga
+  assert.strictEqual(new LocalStt('/no', () => {}, fake, {}).isMe(new Float32Array(16000)), null); // sin huella: todo pasa
+  assert.ok(Math.abs(cosine([1, 0], [1, 0]) - 1) < 1e-9);
+});

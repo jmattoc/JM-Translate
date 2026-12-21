@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('jmc', {
   onVoiceStream: cb => ['voice:seg', 'voice:segAudio', 'voice:segEnd'].forEach(ch => ipcRenderer.on(ch, (_e, d) => cb(ch, d))),
   voiceTts: text => ipcRenderer.invoke('voice:tts', text),
   voiceClone: buf => ipcRenderer.invoke('voice:clone', buf),
+  voiceEnroll: buf => ipcRenderer.invoke('voice:enroll', buf),
   voiceSaveRec: buf => ipcRenderer.invoke('voice:saveRec', buf),
   onVoiceHotkey: cb => ipcRenderer.on('hotkey:voice', () => cb()),
   onPttHotkey: cb => ipcRenderer.on('hotkey:ptt', () => cb()),

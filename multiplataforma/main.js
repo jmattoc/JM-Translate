@@ -36,6 +36,8 @@ const DEFAULTS = {
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
   hearSpanish: false,        // escuchar en tus audífonos, en español, lo que dice el otro (además de los subtítulos). Apagado por defecto
+  onlyMyVoice: true,         // «Solo traducir mi voz»: con tu huella de voz registrada, otra persona que se cuele por el micrófono no se traduce
+  voicePrint: null,          // tu huella de voz (se registra en Ajustes)
   voiceBargeIn: true,        // en modo continuo, tu voz traducida se calla si la otra persona empieza a hablar
   voiceContinuous: true,     // modo continuo: traduce por pedazos que se entienden solos, audio seguido sin huecos, se calla si el otro habla
   voicePTT: true,
@@ -270,7 +272,27 @@ app.whenReady().then(() => {
       if (voiceWorker === w) voiceWorker = null;
     });
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
-    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5 } : {} });
+    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, ...myVoiceOpts() } : myVoiceOpts() });
+  }));
+  function myVoiceOpts() {
+    if (cfg.onlyMyVoice === false || !cfg.voicePrint) return {};
+    if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) { logLine('MIVOZ falta el modelo de huella de voz: abre «Iniciar JM Copilot» para descargarlo'); return {}; }
+    return { voicePrint: cfg.voicePrint, minScore: cfg.myVoiceScore || 0.5 };
+  }
+  // Registrar tu huella de voz (Ajustes → «Registrar mi voz»).
+  ipcMain.handle('voice:enroll', (_e, buf) => new Promise(resolve => {
+    if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) return resolve({ ok: false, error: 'Falta el modelo de huella de voz: cierra y abre con «Iniciar JM Copilot» para descargarlo.' });
+    const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-huella' });
+    const done = r => { try { w.kill(); } catch { /* */ } resolve(r); };
+    w.on('message', m => {
+      if (m.type !== 'enrolled') return;
+      if (!m.print) return done({ ok: false, error: m.error || 'Muy corto: habla al menos 15 segundos.' });
+      cfg = { ...cfg, voicePrint: m.print, onlyMyVoice: true }; saveConfig();
+      logLine(`MIVOZ huella de voz registrada (${m.parts} tramos)`);
+      done({ ok: true, parts: m.parts });
+    });
+    w.on('exit', () => resolve({ ok: false, error: 'el motor se cerró' }));
+    w.postMessage({ type: 'enroll', id: 1, buf, modelsDir: MODELS_DIR });
   }));
   ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
   ipcMain.on('voice:stop', killVoice);
