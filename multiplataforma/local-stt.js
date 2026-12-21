@@ -26,7 +26,7 @@ class VoicePrint {
     const st = this.ex.createStream();
     st.acceptWaveform({ samples, sampleRate: RATE });
     st.inputFinished();
-    return Array.from(this.ex.compute(st));
+    return Array.from(this.ex.compute(st, false)); // false: Electron no admite buffers externos
   }
 }
 const INTERIM_EVERY = RATE * 1.0;   // texto provisional cada ~1 s de voz
