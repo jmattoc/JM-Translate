@@ -298,6 +298,7 @@ app.whenReady().then(() => {
     return spkDownload;
   }
   setTimeout(() => ensureSpeakerModel(), 5000);
+  setTimeout(() => ensureClonedVoice().catch(() => {}), 8000); // al abrir: busca tu voz clonada más nueva
   function myVoiceOpts() {
     if (cfg.onlyMyVoice === false || !cfg.voicePrint) return {};
     if (!require('./local-stt').VoicePrint.ready(MODELS_DIR)) { logLine('MIVOZ falta el modelo de huella de voz: abre «Iniciar JM Copilot» para descargarlo'); return {}; }
@@ -391,8 +392,10 @@ app.whenReady().then(() => {
     lastVoiceCheck = 0;
   };
   async function ensureClonedVoice() {
-    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey || (cfg.elevenVoicePro && cfg.elevenModel === 'eleven_flash_v2_5')) return; // con la PRO en otro modelo, sigue revisando por si llega la de flash
-    if (cfg.elevenVoiceId && Date.now() - lastVoiceCheck < 10 * 60 * 1000) return;
+    if ((cfg.ttsProvider || 'elevenlabs') !== 'elevenlabs' || !cfg.elevenKey) return;
+    // Con la PRO lista en flash se revisa cada hora (por si la borraste y grabaste otra); si no, cada 10 min.
+    const every = cfg.elevenVoicePro && cfg.elevenModel === 'eleven_flash_v2_5' ? 60 : 10;
+    if (cfg.elevenVoiceId && Date.now() - lastVoiceCheck < every * 60 * 1000) return;
     lastVoiceCheck = Date.now();
     try {
       const v = await tts.findClonedVoice(cfg);
