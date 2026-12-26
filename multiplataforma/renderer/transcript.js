@@ -205,16 +205,26 @@ function dropOverlap(prev, text) {
  *   'maybe' → 1–2 palabras con contenido: solo baja un poco el volumen, sin cortar.
  *   'no'    → muletilla o ruido: sigue igual.
  */
-const BACKCHANNEL = new Set(('yes yeah yep yup ya ok okay k uh huh uhhuh uh-huh mhm mmhm mm hmm hm um umm ah oh wow right sure '
-  + 'exactly cool great nice good perfect alright i see got it true totally indeed really interesting awesome makes sense '
-  + 'thanks thank you no sí si ajá aja claro vale bueno ya perfecto exacto listo correcto entiendo genial ok').split(/\s+/));
+// Muletillas de una palabra (variantes como las escribe el reconocedor) y frases de acuerdo que se quitan enteras.
+const BACKCHANNEL = new Set(('yes yeah yep yup yea ya ok okay k uh huh uhhuh mhm mmhm mmhmm mhmm mm hmm hm um umm ah aha oh wow '
+  + 'right sure exactly cool great nice good perfect alright totally indeed really interesting awesome true thanks '
+  + 'sí si ajá aja claro vale bueno ya perfecto exacto listo correcto entiendo genial dale okey').split(/\s+/));
+const BACKCHANNEL_PHRASES = [
+  'i see what you mean', 'that makes sense', 'makes sense', 'sounds good', 'sounds great', 'i agree', 'of course', 'for sure',
+  'go ahead', 'go on', 'no problem', 'no worries', 'i see', 'got it', 'i understand', 'i know', "that's right", 'that is right',
+  "that's true", "that's great", 'thank you', 'all right', 'uh huh', 'a ha', 'oh yeah', 'me too', 'de acuerdo', 'tiene sentido',
+].sort((x, y) => y.length - x.length);
 const INTERRUPT_STOP = /\b(wait|hold on|sorry|excuse me|one (second|sec|moment)|hang on|stop|espera|esperate|perdón|perdon|disculpa|un momento|un segundo)\b/i;
 function classifyInterruption(text) {
   const t = String(text || '').toLowerCase();
   if (INTERRUPT_STOP.test(t)) return 'stop';
-  const words = t.replace(/[^\p{L}\p{N}'\s-]/gu, ' ').split(/\s+/).filter(Boolean);
-  const content = words.filter(w => !BACKCHANNEL.has(w.replace(/-/g, '')) && !BACKCHANNEL.has(w));
-  if (content.length >= 3 || (content.length >= 2 && words.length >= 5)) return 'real';
+  let clean = ' ' + t.replace(/[^\p{L}\p{N}'\s-]/gu, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  for (const ph of BACKCHANNEL_PHRASES) while (clean.includes(' ' + ph + ' ')) clean = clean.replace(' ' + ph + ' ', ' ');
+  const rest = clean.trim();
+  if (rest && BACKCHANNEL_PHRASES.some(ph => ph.startsWith(rest + ' '))) return 'no'; // va diciendo «I…» de «I see»: aún nada
+  const words = rest.split(/\s+/).filter(Boolean);
+  const content = words.filter(w => !BACKCHANNEL.has(w));
+  if (content.length >= 3 || (content.length >= 2 && words.length >= 4)) return 'real';
   if (content.length >= 1) return 'maybe';
   return 'no';
 }

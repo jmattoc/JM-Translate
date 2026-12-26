@@ -192,7 +192,11 @@ function contSend(text) {
   // Tu forma de hablar (velocidad y energía) → velocidad y tono de tu voz en inglés.
   let style = { speed: 1, tone: cfg.voiceTone2 || 'calm' };
   if (cfg.voiceProsody !== false && cont.prosody) { style = prosodyStyle(cont.prosody, cont.pbase, cfg.voiceTone2 || 'calm'); cont.pbase = style.base; }
-  const speed = Math.min(1.08, Math.max(catchUp, style.speed));
+  // La velocidad cambia de a poquito entre pedazos (máx. 3 %): los saltos bruscos suenan a robot.
+  const target = Math.min(1.08, Math.max(catchUp, style.speed));
+  const last = cont.lastSpeed || 1;
+  const speed = Math.round(Math.min(last + 0.03, Math.max(last - 0.03, target)) * 100) / 100;
+  cont.lastSpeed = speed;
   // Lo último que dijiste en inglés: ElevenLabs lo usa para que la entonación siga, y no empiece cada pedazo de cero.
   const prevText = Date.now() - cont.prevAt < 8000 && cont.prevEn ? cont.prevEn.split(/\s+/).slice(-40).join(' ') : '';
   const line = addVoiceLine(text, '', 0);
