@@ -160,3 +160,48 @@ test('pedido de respaldo: si la IA se traba, gana el segundo pedido', async () =
   s.closeAllConnections(); s.close();
   delete require.cache[require.resolve('../ai')];
 });
+
+test('interrupciones: una muletilla no corta tu frase; hablar en serio o «wait» sí', () => {
+  const { classifyInterruption: c } = require('../renderer/transcript');
+  for (const t of ['yeah', 'okay', 'uh-huh', 'mhm', 'I see', 'right right', 'yes yes okay', 'got it', 'oh really', 'ajá', 'sí claro', 'makes sense'])
+    assert.strictEqual(c(t), 'no', t);
+  assert.strictEqual(c('okay so'), 'maybe');
+  assert.strictEqual(c('what about'), 'maybe');
+  for (const t of ['wait', 'sorry', 'hold on a second', 'espera un momento']) assert.strictEqual(c(t), 'stop', t);
+  for (const t of ['what about the budget', 'can you repeat that please', 'yeah but the client wants it'])
+    assert.strictEqual(c(t), 'real', t);
+});
+
+test('voz: ElevenLabs recibe lo ya dicho, y una falla pasajera reintenta con tu voz (no cambia a la instantánea)', async () => {
+  const bodies = [], voices = [];
+  let n = 0;
+  const s = await server((req, res) => {
+    voices.push(req.url.split('/')[3]);
+    let b = ''; req.on('data', c => (b += c)); req.on('end', () => {
+      bodies.push(JSON.parse(b));
+      if (++n === 1) { res.statusCode = 429; return res.end('{}'); }
+      res.end(Buffer.from([1, 2]));
+    });
+  });
+  process.env.JMC_ELEVEN_URL = `http://127.0.0.1:${s.address().port}`;
+  delete require.cache[require.resolve('../tts')];
+  const t2 = require('../tts');
+  let proFail = 0; t2.onProFail = () => proFail++;
+  await t2.synthesizeStream({ elevenKey: 'k', elevenVoiceId: 'pro', elevenVoicePro: true, elevenInstantId: 'inst' }, 'and then we ship it', () => {}, { pcm: true, prevText: 'We finished the API' });
+  assert.deepStrictEqual(voices, ['pro', 'pro'], 'reintentó con la PRO');
+  assert.strictEqual(proFail, 0);
+  assert.strictEqual(bodies[1].previous_text, 'We finished the API');
+  assert.strictEqual(bodies[1].voice_settings.stability, 0.6);
+  s.closeAllConnections(); s.close();
+  delete process.env.JMC_ELEVEN_URL;
+  delete require.cache[require.resolve('../tts')];
+});
+
+test('prosodia: cambios suaves de velocidad y el mismo tono siempre', () => {
+  const { prosodyStyle } = require('../renderer/transcript');
+  let base = null;
+  for (let i = 0; i < 6; i++) base = prosodyStyle({ wps: 2.5, db: -30, secs: 2 }, base, 'calm').base;
+  const fast = prosodyStyle({ wps: 5, db: -15, secs: 2 }, base, 'calm');
+  assert.ok(fast.speed <= 1.06, 'no más de 6 % más rápido');
+  assert.strictEqual(fast.tone, 'calm');
+});

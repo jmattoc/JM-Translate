@@ -68,6 +68,17 @@ class PcmPlayer {
   }
   /** Segundos que faltan por sonar. */
   backlog() { const o = this.outs[0]; return o ? Math.max(0, o.next - o.ctx.currentTime) : 0; }
+  /** Baja el volumen un rato (el otro dijo algo corto) y lo vuelve a subir solo. */
+  duck(level = 0.45, ms = 1200) {
+    for (const o of this.outs) {
+      const t = o.ctx.currentTime, g = o.gain.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(level, t + 0.12);
+      g.setValueAtTime(level, t + ms / 1000);
+      g.linearRampToValueAtTime(1, t + ms / 1000 + 0.25);
+    }
+  }
   /** Baja el volumen suavecito y corta todo lo que faltaba (la otra persona empezó a hablar). */
   fadeStop(ms = 180) {
     this.carry = null;
@@ -177,17 +188,19 @@ function contSend(text) {
   // Si el pedazo anterior fue hace poco y no cerró la idea, el nuevo lo continúa.
   const prev = Date.now() - cont.prevAt < 3500 && cont.prevEn && !/[.?!]["”]?$/.test(cont.prevEn) ? cont.prevEn.split(/\s+/).slice(-25).join(' ') : '';
   const backlog = cont.player.backlog();
-  const catchUp = backlog > 4 ? 1.15 : backlog > 2.5 ? 1.08 : 1; // vamos atrasados: un poquito más rápido para alcanzar
+  const catchUp = backlog > 4 ? 1.08 : backlog > 2.5 ? 1.04 : 1; // vamos atrasados: un poquito más rápido (más de ~8 % suena a robot)
   // Tu forma de hablar (velocidad y energía) → velocidad y tono de tu voz en inglés.
   let style = { speed: 1, tone: cfg.voiceTone2 || 'calm' };
   if (cfg.voiceProsody !== false && cont.prosody) { style = prosodyStyle(cont.prosody, cont.pbase, cfg.voiceTone2 || 'calm'); cont.pbase = style.base; }
-  const speed = Math.max(catchUp, style.speed);
+  const speed = Math.min(1.08, Math.max(catchUp, style.speed));
+  // Lo último que dijiste en inglés: ElevenLabs lo usa para que la entonación siga, y no empiece cada pedazo de cero.
+  const prevText = Date.now() - cont.prevAt < 8000 && cont.prevEn ? cont.prevEn.split(/\s+/).slice(-40).join(' ') : '';
   const line = addVoiceLine(text, '', 0);
   const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
-  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {
@@ -285,17 +298,18 @@ window.onOtherSpeech = text => {
   if (!(window.isOwnVoiceEcho && window.isOwnVoiceEcho(text))) cont.otherAt = Date.now();
   if (!contOn() || !voice.on || !cont.player || cfg.voiceBargeIn === false) return;
   if (cont.player.backlog() < 0.15) return;                 // no estás sonando: nada que cortar
-  const words = String(text || '').trim().split(/\s+/).filter(w => w.length > 1);
-  if (words.length < 2) return;                              // un «ajá» o ruido no interrumpe
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) return; // es tu propia voz en inglés volviendo
   if (window.isEsEcho && window.isEsEcho(text)) return;            // es la voz en español de tus audífonos
+  const kind = classifyInterruption(text);
+  if (kind === 'no') { if (cont.lastBc !== text) window.jmc.log(`MIVOZ continuo: muletilla del otro, sigo hablando [${text}]`); cont.lastBc = text; return; }
+  if (kind === 'maybe') { cont.player.duck(0.45, 1200); return; } // quizá va a hablar: bajo un poco, sin cortar
   cont.gen++;
   cont.player.fadeStop();
   clearTimeout(cont.timer);
   cont.chunker.flush();
   cont.early.reset();
   cont.prevEn = '';
-  window.jmc.log(`MIVOZ continuo: el otro habla, me callo [${text}]`);
+  window.jmc.log(`MIVOZ continuo: el otro habla (${kind}), me callo [${text}]`);
   voiceUi('✋ Te interrumpieron: tu voz se calló para escuchar.', 'live', '✋ Escuchando al otro');
   setTimeout(() => { if (voice.on) voiceUi('🟢 Modo continuo: habla con naturalidad.', 'live', '🟢 Mi voz · continuo'); }, 2500);
 };

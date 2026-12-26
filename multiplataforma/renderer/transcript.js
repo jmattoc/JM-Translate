@@ -171,8 +171,10 @@ function prosodyStyle(p, base, chosenTone = 'calm') {
   if (!b.n) { b.wps = p.wps; b.db = p.db; }
   const rate = p.wps / (b.wps || p.wps);
   const loud = p.db - b.db;
-  const speed = Math.min(1.12, Math.max(0.9, Math.round((1 + (rate - 1) * 0.5) * 100) / 100));
-  const tone = loud <= -5 ? 'calm' : loud >= 5 ? 'expressive' : chosenTone;
+  // Cambios suaves: saltos grandes de velocidad o de tono entre un pedazo y el siguiente suenan a robot.
+  const speed = Math.min(1.06, Math.max(0.95, Math.round((1 + (rate - 1) * 0.35) * 100) / 100));
+  void loud;
+  const tone = chosenTone; // el mismo tono toda la conversación: cambiarlo por pedazo suena a otra voz
   const a = b.n < 5 ? 0.5 : 0.15; // al inicio aprende rápido, luego se estabiliza
   b.wps = b.wps + (p.wps - b.wps) * a;
   b.db = b.db + (p.db - b.db) * a;
@@ -195,4 +197,26 @@ function dropOverlap(prev, text) {
   return text;
 }
 
-if (typeof module !== 'undefined') module.exports = { dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * ¿Lo que dijo el otro mientras tu voz suena es una interrupción de verdad, o solo una muletilla
+ * («yeah», «okay», «uh-huh», «I see», «ajá»)? Las muletillas no cortan tu frase.
+ *   'stop'  → te piden parar («wait», «sorry», «hold on», «espera»): se calla ya.
+ *   'real'  → el otro empezó a hablar en serio (3+ palabras con contenido): se calla.
+ *   'maybe' → 1–2 palabras con contenido: solo baja un poco el volumen, sin cortar.
+ *   'no'    → muletilla o ruido: sigue igual.
+ */
+const BACKCHANNEL = new Set(('yes yeah yep yup ya ok okay k uh huh uhhuh uh-huh mhm mmhm mm hmm hm um umm ah oh wow right sure '
+  + 'exactly cool great nice good perfect alright i see got it true totally indeed really interesting awesome makes sense '
+  + 'thanks thank you no sí si ajá aja claro vale bueno ya perfecto exacto listo correcto entiendo genial ok').split(/\s+/));
+const INTERRUPT_STOP = /\b(wait|hold on|sorry|excuse me|one (second|sec|moment)|hang on|stop|espera|esperate|perdón|perdon|disculpa|un momento|un segundo)\b/i;
+function classifyInterruption(text) {
+  const t = String(text || '').toLowerCase();
+  if (INTERRUPT_STOP.test(t)) return 'stop';
+  const words = t.replace(/[^\p{L}\p{N}'\s-]/gu, ' ').split(/\s+/).filter(Boolean);
+  const content = words.filter(w => !BACKCHANNEL.has(w.replace(/-/g, '')) && !BACKCHANNEL.has(w));
+  if (content.length >= 3 || (content.length >= 2 && words.length >= 5)) return 'real';
+  if (content.length >= 1) return 'maybe';
+  return 'no';
+}
+
+if (typeof module !== 'undefined') module.exports = { classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };

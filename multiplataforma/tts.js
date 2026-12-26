@@ -18,15 +18,17 @@ async function fail(res, who) {
 // Tono de tu voz clonada. «calm» es el predeterminado: más estable y menos copia de la energía de la muestra,
 // así no suena intensa ni como gritando. (ElevenLabs lee el texto: no copia el tono con que tú hablas.)
 const VOICE_TONES = {
-  calm: { stability: 0.75, similarity_boost: 0.7, style: 0, use_speaker_boost: false },
+  // 0.75 aplanaba la entonación (sonaba a robot); 0.6 sigue tranquila pero con vida.
+  calm: { stability: 0.6, similarity_boost: 0.8, style: 0, use_speaker_boost: false },
   normal: { stability: 0.6, similarity_boost: 0.78, style: 0, use_speaker_boost: true },
   expressive: { stability: 0.45, similarity_boost: 0.85, style: 0.2, use_speaker_boost: true },
 };
 
-function buildElevenRequest(cfg, text) {
+function buildElevenRequest(cfg, text, opts = {}) {
   const voice = cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE;
   const model = cfg.elevenModel || 'eleven_flash_v2_5';
-  const fast = model === 'eleven_flash_v2_5' ? '&optimize_streaming_latency=3' : '';
+  // Nivel 2: casi igual de rápido que 3, pero sin recortar tanto la calidad (con 3 sonaba más metálico).
+  const fast = model === 'eleven_flash_v2_5' ? '&optimize_streaming_latency=2' : '';
   return {
     url: `${ELEVEN_URL}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128${fast}`,
     init: {
@@ -36,6 +38,8 @@ function buildElevenRequest(cfg, text) {
         text,
         model_id: model,
         language_code: cfg.ttsLang || 'en',
+        // Lo que tu voz acaba de decir: así la entonación continúa en vez de arrancar cada pedazo como frase nueva.
+        ...(opts.prevText ? { previous_text: String(opts.prevText).slice(-500) } : {}),
         voice_settings: { ...(VOICE_TONES[cfg.voiceTone2] || VOICE_TONES.calm), speed: cfg.voiceSpeed || 1.0 },
       }),
     },
@@ -77,6 +81,7 @@ async function synthesize(cfg, text) {
     // Si la voz profesional falla, se sigue con tu voz instantánea y el modelo rápido: la frase no se pierde.
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
       if (module.exports.onProFail) try { module.exports.onProFail(res.status); } catch { /* */ }
+      if (module.exports.onFallback) try { module.exports.onFallback(res.status); } catch { /* */ }
       return synthesize({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text);
     }
     throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');
@@ -99,14 +104,24 @@ async function synthesizeStream(cfg, text, onChunk, opts = {}) {
     if (opts.pcm) { const b = JSON.parse(req.init.body); b.response_format = 'pcm'; req.init.body = JSON.stringify(b); }
   } else {
     if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs (Ajustes → Mi voz en inglés).');
-    req = buildElevenRequest(cfg, text);
+    req = buildElevenRequest(cfg, text, opts);
     req.url = req.url.replace('/v1/text-to-speech/' + encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE), '$&/stream');
     if (opts.pcm) { req.url = req.url.replace('output_format=mp3_44100_128', 'output_format=pcm_' + PCM_RATE); req.init.headers = { ...req.init.headers, accept: 'audio/pcm' }; }
   }
   const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
   if (!res.ok) {
+    // Falla pasajera (saturación 429 o error del servidor): se reintenta UNA vez con tu misma voz.
+    // Antes se pasaba a la voz instantánea (más robótica) y se quedaba así hasta una hora.
+    const transient = res.status === 429 || res.status >= 500;
+    if (transient && !opts.retried) {
+      if (module.exports.onRetry) try { module.exports.onRetry(res.status); } catch { /* */ }
+      await new Promise(r => setTimeout(r, 250));
+      return synthesizeStream(cfg, text, onChunk, { ...opts, retried: true });
+    }
     if (provider !== 'openai' && cfg.elevenVoicePro && cfg.elevenInstantId) {
-      if (module.exports.onProFail) try { module.exports.onProFail(res.status); } catch { /* */ }
+      // Solo si tu voz profesional ya no existe (la borraste) se cambia para siempre a la instantánea.
+      if (!transient && module.exports.onProFail) try { module.exports.onProFail(res.status); } catch { /* */ }
+      if (module.exports.onFallback) try { module.exports.onFallback(res.status); } catch { /* */ }
       return synthesizeStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId, elevenVoicePro: false, elevenModel: '' }, text, onChunk, opts);
     }
     throw await fail(res, provider === 'openai' ? 'OpenAI' : 'ElevenLabs');

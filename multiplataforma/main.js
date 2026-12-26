@@ -376,16 +376,19 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     let seg = 0, firstAudio = 0;
     const jobs = [];
-    let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.2, Math.max(0.7, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
+    let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
+    let said = String(opts.prevText || ''); // lo ya dicho en inglés, para que la entonación continúe
     if (opts.tone && require('./tts').VOICE_TONES[opts.tone]) ttsCfg = { ...ttsCfg, voiceTone2: opts.tone };
     try {
       const r = await ai.speakAsStream(cfg, spanish, context, en => {
         const n = seg++;
         send('voice:seg', { seg: n, en });
+        const prevText = said;
+        said = (said + ' ' + en).trim().split(/\s+/).slice(-60).join(' ');
         jobs.push(tts.synthesizeStream(ttsCfg, en, u => {
           if (!firstAudio) firstAudio = Date.now() - t0;
           send('voice:segAudio', { seg: n, buf: u });
-        }, { pcm: !!opts.pcm }).then(() => send('voice:segEnd', { seg: n }), err => send('voice:segEnd', { seg: n, error: err.message })));
+        }, { pcm: !!opts.pcm, prevText }).then(() => send('voice:segEnd', { seg: n }), err => send('voice:segEnd', { seg: n, error: err.message })));
       }, opts.prev);
       await Promise.all(jobs);
       return { en: r.en, msAi: r.ms, msFirstAudio: firstAudio, segs: seg };
@@ -399,6 +402,8 @@ app.whenReady().then(() => {
   let lastVoiceCheck = 0;
   // Tu voz profesional falló (p. ej. la borraste para grabarla de nuevo): se pasa una sola vez a la instantánea
   // y se vuelve a buscar en tu cuenta, así encuentra sola la nueva profesional cuando ElevenLabs termine de entrenarla.
+  tts.onRetry = status => logLine(`MIVOZ ElevenLabs respondió ${status}: reintento con tu misma voz`);
+  tts.onFallback = status => logLine(`MIVOZ ⚠ este pedazo salió con la voz instantánea (ElevenLabs ${status}): puede sonar más robótico`);
   tts.onProFail = status => {
     if (!cfg.elevenVoicePro) return;
     logLine(`MIVOZ la voz profesional no respondió (${status}): uso la instantánea`);
