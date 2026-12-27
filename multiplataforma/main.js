@@ -27,6 +27,7 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
+  esLive: true,              // en español, tu voz sale mientras hablas (con audífonos); si no, frase por frase
   esNatural: true,           // en español: voz a voz (conserva emoción, ritmo y risa); si falla, se lee el texto
   voiceLang: 'en',           // en qué idioma sale tu voz: 'en' (se traduce) o 'es' (lo que se dice, con tu voz)
   setupSkipMic: false,       // en la guía inicial eligió seguir sin micrófono virtual
@@ -63,7 +64,8 @@ const DEFAULTS = {
   retentionDays: 7,          // registros y grabaciones se borran solos pasados estos días
   holdKeyHook: false,        // tecla global (Command/Option derecha): APAGADA — en la Mac colgó el teclado y el mouse            // pulsar para hablar: Cmd/Ctrl+Option+B empieza, otra vez envía al instante
   voiceTone: true,           // tono suave en tus audífonos al terminar de sonar tu inglés
-  voiceAutoMic: true,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
+  micMigrated: false,        // la opción de abajo venía encendida: se apagó una vez (desconfiguraba el audio de otras apps)
+  voiceAutoMic: false,        // al activar «Mi voz», la Mac usa el micrófono virtual como predeterminado y lo devuelve al apagarla
   sysmicPrevious: '',        // micrófono que había antes (para devolverlo aunque la app se cierre mal)
   voiceRecord: false,        // grabar la conversación (lo que te dicen + tu voz en inglés) para revisarla
   voiceSpeed: 1.0,
@@ -79,6 +81,7 @@ let lastCaptureProblem = '';
 
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
+  if (!cfg.micMigrated) { cfg.micMigrated = true; cfg.voiceAutoMic = false; }
   // Si no pegaste un perfil en Ajustes, se usa perfil.txt junto a la app (fuera de Git).
   if (!cfg.profile || !cfg.profile.trim()) {
     try { cfg.profile = fs.readFileSync(path.join(__dirname, 'perfil.txt'), 'utf8'); } catch { /* sin perfil */ }
@@ -379,6 +382,7 @@ app.whenReady().then(() => {
   });
   ipcMain.on('voice:audio', (_e, buf) => engine.audio('yo', buf));
   ipcMain.on('voice:stop', killVoice);
+  ipcMain.on('voice:live', (_e, on) => engine.setVoice('yo', { ...myVoiceOpts(), live: !!on }));
   ipcMain.on('voice:end', () => engine.end('yo'));
   // Micrófono predeterminado del sistema ↔ micrófono virtual.
   const setPrev = prev => { cfg = { ...cfg, sysmicPrevious: prev || '' }; saveConfig(); };
@@ -436,7 +440,7 @@ app.whenReady().then(() => {
     stsTiming = false;
   }
   // En español, voz a voz: el audio de quien habla sale con la voz clonada. Si falla, se lee el texto con la misma voz.
-  ipcMain.handle('voice:convert', async (e, id, buf, text) => {
+  ipcMain.handle('voice:convert', async (e, id, buf, text, live) => {
     const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
     const t0 = Date.now(); let first = 0, how = 'voz a voz';
     const out = u => { if (!first) first = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); };
@@ -444,10 +448,10 @@ app.whenReady().then(() => {
     try {
       await ensureClonedVoice();
       const pcm = new Uint8Array(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength);
-      try { await tts.convertStream(cfg, pcm, out); setTimeout(() => pickStsModel(pcm), 3000); }
+      try { await tts.convertStream(cfg, pcm, out); if (!live) setTimeout(() => pickStsModel(pcm), 3000); }
       catch (err) {
         logLine('MIVOZ voz a voz falló: ' + err.message);
-        if (first || !/\p{L}{2}/u.test(text)) throw err; // ya había empezado a sonar, o era una risa: no se repite
+        if (live || first || !/\p{L}{2}/u.test(text)) throw err; // ya había empezado a sonar, o era una risa: no se repite
         how = 'texto'; await tts.synthesizeStream({ ...cfg, ttsLang: 'es' }, text, out, { pcm: true });
       }
       send('voice:segEnd', { seg: 0 });

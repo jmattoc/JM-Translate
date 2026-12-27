@@ -40,7 +40,7 @@ class PcmPlayer {
     for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
     // Se quedó sin audio a mitad de una frase: eso se oye entrecortado o «robótico». Se anota y se aumenta el colchón.
     const main = this.outs[0];
-    if (main && !this.fresh && main.next < main.ctx.currentTime) { this.gaps++; this.lead = Math.min(0.3, this.lead + 0.06); }
+    if (main && !this.fresh && main.next < main.ctx.currentTime) { this.gaps++; this.lead = Math.min(0.6, this.lead + 0.08); }
     this.fresh = false;
     for (const o of this.outs) {
       const buf = o.ctx.createBuffer(1, f32.length, CONT_PCM_RATE);
@@ -148,6 +148,7 @@ function contStop() {
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
   if (m.type === 'Info') { window.jmc.log('MIVOZ ' + m.text); return; }
+  if (m.type === 'Live') return contLive(m);
   if (m.type === 'NonSpeech') return contNatural() ? contLaughEs(m) : contPassLaugh(m);
   if (m.type === 'NonSpeechSkip') { window.jmc.log(`MIVOZ sonido sin palabras no pasó (${m.secs}s, ${m.db} dB, parecido ${m.score}) [${m.text}]`); return; }
   if (m.type === 'NotMe') { noteOtherVoice(m.text); window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}${m.other !== undefined ? ', parecido a otra voz ' + m.other : ''}) [${m.text}]`); return; }
@@ -188,11 +189,11 @@ const contNatural = () => cfg.voiceLang === 'es' && cfg.esNatural !== false && (
 const ES_SHORT = /[áéíóúñ¿¡]|\b(hola|si|no|ya|gracias|bueno|listo|claro|vale|chau|adios|oye|mira|espera|dale|perfecto|ok|okay)\b/i;
 /** Ruido de fondo que el reconocedor escribe como «Yeah», «True», «Thank you»: corto, bajito y sin nada de español. */
 function backgroundNoise(text, p) { return !!p && p.db < -30 && text.split(/\s+/).length <= 3 && !isSpanishText(text) && !ES_SHORT.test(text); }
-function convertJob(pcm, text) {
+function convertJob(pcm, text, live = false) {
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
-  window.jmc.voiceConvert(id, pcm, text).catch(err => ({ error: err.message })).then(r => { job.result = r; job.finished = true; job.notify(); });
+  window.jmc.voiceConvert(id, pcm, text, live).catch(err => ({ error: err.message })).then(r => { job.result = r; job.finished = true; job.notify(); });
   return { id, job, text, at: Date.now(), sts: true };
 }
 function contNaturalMessage(m, text) {
@@ -204,11 +205,69 @@ function contNaturalMessage(m, text) {
     cont.guess = convertJob(m.pcm, text); // parece que terminó: se va convirtiendo mientras se confirma
     return;
   }
+  if (m.live && cont.live && cont.live.id === m.live && !cont.live.skip) { // ya salió mientras hablabas: aquí solo queda el texto
+    $('voiceInterim').textContent = '';
+    const l = cont.live; l.line.set(text, 0); setTimeout(() => l.line.done(), (cont.player ? cont.player.backlog() : 0) * 1000 + 400);
+    voice.said.push(text); if (window.kbHear) window.kbHear('me', text);
+    cont.lastEs = text; cont.lastEsAt = Date.now();
+    voice.queue.then(() => window.jmc.log(`MIVOZ en vivo [${text}] (${l.n} pedazos, empezó ${l.firstAt} ms después del primero, cortes ${cont.player ? cont.player.gaps : 0}, colchón ${cont.player ? Math.round(cont.player.lead * 1000) : 0} ms${l.errors ? ', errores ' + l.errors : ''})`));
+    return;
+  }
   const g = cont.guess; cont.guess = null;
   if (!m.pcm || backgroundNoise(text, m.prosody)) { if (g) streamJobs.delete(g.id); window.jmc.log(`MIVOZ ruido omitido (${m.prosody && m.prosody.db} dB) [${text}]`); $('voiceInterim').textContent = ''; return; }
   if (g && g.sts && m.guessOk && Date.now() - g.at < 4000) return contSend(text, '', g);
   if (g) streamJobs.delete(g.id);
   contSend(text, '', () => convertJob(m.pcm, text));
+}
+// ── Español en vivo ──
+const contLiveOn = () => contNatural() && cfg.esLive !== false && !!voice.headset; // por parlantes, la voz del otro se colaría: ahí va frase por frase
+function contLiveSync() { if (voice.on) window.jmc.voiceLive(contLiveOn()); }
+const LIVE_EDGE = 0.08; // el respiro que agrega tts.js al inicio y al final
+/** Un pedazo de lo que estás diciendo. Se convierte ya y se pega al anterior, sin el trozo repetido y con un fundido corto. */
+function contLive(m) {
+  if (!voice.on || !cont.player) return;
+  if (m.first) {
+    const skip = voice.muted || backgroundNoise(m.text, m.prosody) || (looksEnglish(m.text)) || (window.kbSplit && window.kbSplit(m.text)) || isEcho(m.text) || window.isOwnVoiceEcho(m.text);
+    cont.live = { id: m.id, skip, n: 0, errors: 0, t0: Date.now(), firstAt: 0, line: skip ? null : addVoiceLine(m.text, m.text, 0, 'Tú', true) };
+    if (!skip) voice.queue = voice.queue.then(() => { cont.lastOut = []; if (cont.player) { cont.player.fresh = true; if (cont.player.backlog() < 0.05) { const p = cont.player; if (p.gaps === p.gapsBefore) p.lead -= 0.04; p.gapsBefore = p.gaps; p.lead = Math.max(p.lead, 0.2); } } });
+  }
+  const l = cont.live;
+  if (!l || l.id !== m.id || l.skip || voice.muted) return;
+  l.n++;
+  const { id, job } = convertJob(m.pcm, l.line ? '…' : '', true), gen = cont.gen, want = m.pcm.length - m.ctx;
+  voice.queue = voice.queue.then(async () => {
+    const seg = await waitSeg(job, 0);
+    if (seg) await feedTrimmed(seg, gen, m.ctx / 16000 + LIVE_EDGE, want / 16000, () => { if (!l.firstAt) l.firstAt = Date.now() - l.t0; });
+    if (seg && seg.error) { l.errors++; window.jmc.log('MIVOZ en vivo error ' + seg.error); }
+    streamJobs.delete(id);
+    if (m.pause && cont.player) cont.player.fresh = true; // hiciste una pausa: lo que tarde lo siguiente no es un corte
+  });
+}
+/** Reproduce solo [desde, desde + dura] del audio convertido, en segundos, con un fundido de 8 ms en cada punta. */
+function feedTrimmed(seg, gen, from, dur, onFirst) {
+  const R = CONT_PCM_RATE, a = Math.round(from * R), b = Math.round((from + dur) * R), fade = Math.round(0.008 * R);
+  let pos = 0, odd = null;
+  return new Promise(resolve => {
+    const f = u => {
+      if (u === null) { seg.subs.delete(f); return resolve(); }
+      if (gen !== cont.gen || !cont.player) return;
+      let bytes = u;
+      if (odd) { const j = new Uint8Array(u.length + 1); j[0] = odd[0]; j.set(u, 1); bytes = j; odd = null; }
+      if (bytes.length % 2) { odd = bytes.slice(-1); bytes = bytes.subarray(0, bytes.length - 1); }
+      const s = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)), at = pos;
+      pos += s.length;
+      const x = Math.max(a, at), y = Math.min(b, pos);
+      if (y <= x) return;
+      const cut = s.slice(x - at, y - at);
+      for (let i = 0; i < cut.length; i++) { const p = x + i, g = Math.min(1, (p - a) / fade, (b - p) / fade); if (g < 1) cut[i] = Math.round(cut[i] * Math.max(0, g)); }
+      onFirst();
+      const f32 = cont.player.push(new Uint8Array(cut.buffer));
+      if (f32) { contRecord(f32); cont.lastOut.push(f32); }
+    };
+    seg.chunks.forEach(u => f(u));
+    if (seg.ended) return resolve();
+    seg.subs.add(f);
+  });
 }
 /** Risa, «mmm», «ah»: también con tu voz clonada (antes pasaba la voz real de quien hablaba). */
 function contLaughEs(m) {

@@ -76,3 +76,16 @@ test('Quién habla: se cambia con la voz encendida, sin reiniciar el motor', asy
   assert.strictEqual(made.length, 1);
   h.kill();
 });
+
+test('Español en vivo: los pedazos cubren toda la voz, sin huecos ni repetidos', () => {
+  const { LocalStt } = require('../local-stt');
+  const out = [], s = Object.create(LocalStt.prototype);
+  Object.assign(s, { live: true, speech: [], speechLen: 0, onMessage: m => out.push(m), decode: () => 'hola a todos' });
+  const total = 16000 * 4, wave = Float32Array.from({ length: total }, (_, i) => (i % 30000) / 32768);
+  for (let o = 0; o + 512 <= total; o += 512) { s.speech.push(wave.slice(o, o + 512)); s.speechLen += 512; s.livePush(false); }
+  s.livePush(true);
+  const joined = []; out.forEach(m => joined.push(...m.pcm.subarray(m.ctx)));
+  assert.strictEqual(joined.length, s.speechLen);
+  assert.ok(joined.every((v, i) => Math.abs(v - Math.round(wave[i] * 32767)) <= 1), 'mismo audio, en orden');
+  assert.deepStrictEqual([out[0].first, out[1].first, out.at(-1).pause], [true, false, true]);
+});

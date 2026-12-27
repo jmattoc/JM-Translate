@@ -451,6 +451,7 @@ async function startVoiceNow() {
   };
   if (contOn()) await contStart();
   voice.on = true;
+  voice.headset = await usingHeadphones(); contLiveSync();
   document.body.classList.toggle('no-suggest', cfg.voiceSuggest === false);
   voice.pttText = [];
   setTalking(false);
@@ -466,7 +467,7 @@ async function startVoiceNow() {
     if (d && d.label) { voice.outLabel = d.label; outName = /cable input/i.test(d.label) ? 'CABLE Output' : d.label.replace(/\s*\(.*\)$/, ''); }
   } catch { /* sin nombres */ }
   let micHint = ` En la reunión elige como micrófono «${outName}».`;
-  if (cfg.voiceAutoMic !== false && cfg.voiceOutput && window.jmc.platform === 'darwin') {
+  if (cfg.voiceAutoMic === true && cfg.voiceOutput && window.jmc.platform === 'darwin') {
     const r = await window.jmc.voiceSysMic(true, voice.outLabel || outName).catch(err => ({ ok: false, error: err.message }));
     voice.sysmic = !!r.ok;
     micHint = r.ok
@@ -538,10 +539,11 @@ async function loadVoiceSettings() {
   $('openaiVoice').value = cfg.openaiVoice || 'onyx';
   $('voiceMonitor').checked = cfg.voiceMonitor !== false;
   $('voiceRecord').checked = !!cfg.voiceRecord;
-  $('voiceAutoMic').checked = cfg.voiceAutoMic !== false;
+  $('voiceAutoMic').checked = cfg.voiceAutoMic === true;
   $('voiceTone').checked = cfg.voiceTone !== false;
   $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceStream').checked = cfg.voiceStream !== false;
+  $('esLive').checked = cfg.esLive !== false;
   $('esNatural').checked = cfg.esNatural !== false;
   $('voiceContinuous').checked = cfg.voiceContinuous !== false;
   $('hearSpanish').checked = !!cfg.hearSpanish;
@@ -587,6 +589,7 @@ async function saveVoiceSettings() {
     voiceTone: $('voiceTone').checked,
     voicePTT: $('voicePTT').checked,
     voiceStream: $('voiceStream').checked,
+    esLive: $('esLive').checked,
     esNatural: $('esNatural').checked,
     voiceContinuous: $('voiceContinuous').checked,
     hearSpanish: $('hearSpanish').checked,
@@ -600,6 +603,7 @@ async function saveVoiceSettings() {
   });
   cfg = await window.jmc.getConfig();
   if (window.applyMeeting) window.applyMeeting();
+  if (typeof contLiveSync === 'function') contLiveSync();
   if (typeof contApplySettings === 'function') contApplySettings().catch(err => window.jmc.log('MIVOZ ajustes ' + err.message));
 }
 
@@ -691,7 +695,7 @@ function initVoice() {
   $('cloneBtn').onclick = toggleClone;
   $('enrollBtn').onclick = toggleEnroll;
   // Las casillas de «Mi voz» se guardan apenas las cambias (antes solo con «Guardar»: si cerrabas con la X o Esc, no quedaba).
-  ['voicePassLaugh', 'voiceProsody', 'voiceMonitor', 'esNatural', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
+  ['esLive', 'voicePassLaugh', 'voiceProsody', 'voiceMonitor', 'esNatural', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
     .concat(['voiceTone2', 'voiceSpeed']).forEach(id => { const el = $(id); if (el) el.addEventListener('change', () => { window.jmc.log(`MIVOZ ajuste ${id} = ${el.type === "checkbox" ? el.checked : el.value}`); saveVoiceSettings(); }); });
 }
 

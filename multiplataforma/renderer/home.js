@@ -59,7 +59,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   async function setLang(l) {
-    cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome();
+    cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome(); contLiveSync();
     if (voice.on && contOn() && contNatural() !== !!voice.captureNatural) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
   }
 
@@ -153,7 +153,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     document.querySelectorAll('[data-who]').forEach(b => { b.onclick = () => setWho(b.dataset.who); });
     async function setWho(who) {
       if (who === 'me' && !cfg.voicePrint) { $('settingsBtn').click(); setTimeout(() => { $('enrollInfo').textContent = 'Para reconocerte, primero pulsa «Registrar mi voz» y habla 20 segundos.'; $('enrollBtn').focus(); }, 600); return; }
-      cfg = await window.jmc.setConfig({ onlyMyVoice: who === 'me' }); renderHome();
+      cfg = await window.jmc.setConfig({ onlyMyVoice: who === 'me' }); renderHome(); contLiveSync();
     }
     $('setupNext').onclick = next;
     $('setupBack').onclick = () => show(step - 1);
