@@ -391,7 +391,7 @@ function contSend(text, lang = '', given = null, nextText = '') { // given: el a
   const id = ahead ? ahead.id : ++streamSeq;
   const job = ahead ? ahead.job : { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   if (!ahead) streamJobs.set(id, job);
-  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, nextText, es: raw ? (auto ? { speed: 1, lively: 0.4 } : cont.es) : undefined, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, nextText, es: raw ? (auto ? { speed: 1, lively: 0.4 } : { speed: 1, lively: 0.4, ...cont.es, speed: Math.round(((cont.es && cont.es.speed) || 1) * (1 + Math.min(0.12, Math.max(0, backlog - 0.8) * 0.06)) * 100) / 100 }) : undefined, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   if (raw) { cont.prevEn = [Date.now() - cont.prevAt < 8000 ? cont.prevEn : '', text].filter(Boolean).join(' ').split(/\s+/).slice(-60).join(' '); cont.prevAt = Date.now(); } // en español ya se sabe qué va a sonar: lo siguiente continúa desde aquí
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.

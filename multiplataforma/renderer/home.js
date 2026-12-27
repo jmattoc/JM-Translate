@@ -66,6 +66,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   /** Un solo botón: enciende los subtítulos y tu voz, o apaga todo. */
   window.toggleMeeting = async () => {
     if (voice.starting) return;
+    $('noHead').classList.add('hidden');
     if (voice.on) { await stopVoice(); if (session || wantListening) stop(); renderHome(); return; }
     const step = setupStep(cfg, await pickVirtualMic());
     if (step) return openSetup(step);
@@ -73,6 +74,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!session && !wantListening) start(); // los subtítulos cargan a la vez; si fallan, tu voz igual funciona
     const p = startVoice(); renderHome();
     try { await p; } finally { renderHome(); }
+    $('noHead').classList.toggle('hidden', !voice.on || !!voice.headset);
   };
 
   /** Botón rojo: corta al instante lo que suena y no manda nada más hasta que lo vuelvas a pulsar. */
@@ -123,6 +125,41 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.jmc.log(`COMPARAR elegida: opción ${i + 1} ${o.kind} ${o.model}`); msg.textContent = `✅ Listo: el español usará la opción ${i + 1}.`;
       }));
     } catch (err) { msg.textContent = '⚠ ' + friendly(err); }
+    finally { btn.disabled = false; }
+  }
+
+  // ── Grabar prueba de voz: el mismo micrófono y los mismos ajustes que usa la salida en español, con un texto conocido ──
+  let testing = null;
+  async function testRecGo() {
+    const msg = $('testRecMsg'), btn = $('testRecGo');
+    if (testing) return testing.stop();
+    btn.disabled = true;
+    try {
+      if (voice.on) { await stopVoice(); renderHome(); }
+      const head = await usingHeadphones(), mic = await physicalMicId();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !head, noiseSuppression: false, autoGainControl: true } });
+      const ctx = new AudioContext({ sampleRate: 16000 }), chunks = [], t0 = Date.now(), label = stream.getAudioTracks()[0].label;
+      await ctx.audioWorklet.addModule('pcm-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'pcm-worklet');
+      node.port.onmessage = e => chunks.push(new Int16Array(e.data));
+      ctx.createMediaStreamSource(stream).connect(node);
+      const show = () => { msg.textContent = `🔴 Grabando… ${Math.round((Date.now() - t0) / 1000)} s. Lee el texto y pulsa Terminar.`; };
+      const timer = setInterval(() => { show(); if (Date.now() - t0 > 90000) testing && testing.stop(); }, 500);
+      show(); btn.textContent = '⏹ Terminar';
+      testing = { stop: async (keep = true) => {
+        testing = null; clearInterval(timer); btn.textContent = '🎙 Grabar a otra persona';
+        await new Promise(r => setTimeout(r, 300)); // que entre la última palabra
+        stream.getTracks().forEach(t => t.stop()); ctx.close().catch(() => {});
+        const all = new Int16Array(chunks.reduce((n, c) => n + c.length, 0)); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+        if (!keep) return;
+        if (all.length < 16000 * 5) { msg.textContent = 'Muy corto. Pulsa Grabar y lee el texto completo.'; return; }
+        try {
+          const name = await window.jmc.testRecSave(all.buffer);
+          window.jmc.log(`PRUEBA guardada ${name} (${Math.round(all.length / 16000)} s, ${label}, ${head ? 'audífonos' : 'parlantes'})`);
+          msg.textContent = '✅ Guardada. Si falta otra persona, que pulse Grabar.';
+        } catch (err) { msg.textContent = '⚠ ' + friendly(err); }
+      } };
+    } catch (err) { msg.textContent = 'Micrófono: ' + friendly(err); }
     finally { btn.disabled = false; }
   }
 
@@ -187,6 +224,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('homeListen').onclick = () => $('startBtn').click();
     document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => setLang(b.dataset.lang); });
     $('whoBtn').onclick = () => setWho(onlyMe() ? 'any' : 'me');
+    $('noHeadOk').onclick = () => $('noHead').classList.add('hidden');
+    $('testRecBtn').onclick = () => { $('testRecMsg').textContent = 'Ponte los audífonos y pulsa Grabar.'; $('testRec').showModal(); };
+    $('testRecGo').onclick = testRecGo;
+    $('testRecClose').onclick = () => $('testRec').close();
+    $('testRec').addEventListener('close', () => { if (testing) testing.stop(false); });
+    $('testRecDel').onclick = async () => { const n = await window.jmc.testRecDelete(); $('testRecMsg').textContent = n ? `Borré ${n}.` : 'No hay grabaciones.'; };
     $('otherVoiceOk').onclick = () => setWho('any');
     document.querySelectorAll('[data-who]').forEach(b => { b.onclick = () => setWho(b.dataset.who); });
     async function setWho(who) {

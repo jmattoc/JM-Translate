@@ -284,7 +284,7 @@ class LocalStt {
     }
     this.pending = all.slice(off);
 
-    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.guessEnd ? RATE * 1.0 : this.interimCount ? this.interimEvery : this.firstInterim)) {
+    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.guessEnd ? RATE * 0.7 : this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);

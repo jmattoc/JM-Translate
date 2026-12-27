@@ -24,6 +24,7 @@
     <button id="screenBtn" title="El copiloto usa lo que se comparte (Jira, diagrama, código) por 3 minutos (Cmd/Ctrl+Option+S)">📷 Usar lo que se ve en pantalla</button>
     <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
     <button id="compareBtn" title="Graba una frase, escúchala con cada método y elige la que suene mejor">🎚 Comparar voces en español</button>
+    <button id="testRecBtn" title="Lee un texto corto: sirve para medir qué palabras entiende mal la app">🎙 Grabar prueba de voz</button>
     <button id="replayBtn" title="Tu última frase, tal como salió, solo por tus audífonos">🔁 Oír cómo salió mi voz</button>
     <button id="meetingBtn" title="Modo reunión: revisa que todo esté listo y no guarda lo que se dice ni graba la conversación">🛡 Modo reunión privada</button>
     <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘 Historial y resumen</button>
@@ -48,6 +49,7 @@
   </section>
   <div id="emergency" class="emergency hidden" style="display:none"></div>
 
+  <div id="noHead" class="other-voice hidden" role="status"><span>🎧 No detecto audífonos. Conéctalos, pulsa Terminar y vuelve a Empezar: con parlantes se pierden palabras.</span> <button id="noHeadOk" type="button">Entendido</button></div>
   <div id="otherVoice" class="other-voice hidden" role="status"><span>Escuché otra voz y no la pasé, porque está en «Solo yo».</span> <button id="otherVoiceOk" type="button">Dejar hablar a cualquiera</button></div>
 
   <section id="copilotBox" class="copilot hidden">
@@ -104,6 +106,17 @@
     <menu><button id="setupClose" type="button">Ahora no</button><button id="setupBack" type="button">Atrás</button><button id="setupNext" type="button" class="primary">Continuar</button></menu>
   </dialog>
 
+  <dialog id="testRec">
+    <h2>Grabar prueba de voz</h2>
+    <p>Una persona lee este texto en voz normal, como en una llamada. Se guarda solo en esta computadora y se borra a los 7 días.</p>
+    <p id="testRecText" style="font-size:1.25em;line-height:1.6">Hola, buenas tardes. Hoy les quiero contar cómo fue mi semana. El lunes salí temprano de la casa, porque tenía que llevar unos papeles al colegio, y cuando llegué ya estaba lloviendo. El martes almorzamos arroz con pollo donde mi abuela, y después jugamos cartas hasta las seis y media. ¿Sabes qué pasó el jueves? Se fue la luz en todo el barrio, así que prendimos tres velas y nos quedamos conversando. ¡Fue muy divertido! Mañana tengo que terminar un trabajo de quince páginas, pero todavía me falta la mitad. Si me da tiempo, el sábado vamos al parque con mis primos, y si no, lo dejamos para la próxima semana. Bueno, eso es todo por ahora. Muchas gracias por escucharme.</p>
+    <p id="testRecMsg" role="status">Ponte los audífonos y pulsa Grabar.</p>
+    <menu>
+      <button type="button" id="testRecDel">🗑 Borrar las grabaciones</button>
+      <button type="button" id="testRecClose">Cerrar</button>
+      <button type="button" id="testRecGo" class="primary">🎙 Grabar</button>
+    </menu>
+  </dialog>
   <dialog id="compare">
     <h2>Comparar voces en español</h2>
     <p class="note">Graba una frase. La escucharás con cada método y eliges la que más se parezca a ti. Usa unos 1000 créditos.</p>

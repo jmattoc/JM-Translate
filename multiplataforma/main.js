@@ -196,6 +196,10 @@ function cleanupOld(days, logDir) {
     }
   } catch { /* sin carpeta */ }
   try {
+    const dir = path.join(logDir, 'pruebas');
+    for (const f of fs.readdirSync(dir)) if (/^prueba-.*\.wav$/.test(f) && fs.statSync(path.join(dir, f)).mtimeMs < cutoff) fs.unlinkSync(path.join(dir, f));
+  } catch { /* sin pruebas */ }
+  try {
     const log = path.join(logDir, 'session.log');
     const iso = new Date(cutoff).toISOString();
     const kept = fs.readFileSync(log, 'utf8').split('\n').filter(l => l && l.slice(0, 24) >= iso);
@@ -304,6 +308,16 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('file:show', (_e, file) => shell.showItemInFolder(file));
   // Grabación de práctica: lo que te dijeron + tu voz en inglés, en un WAV en «Documentos/JM Copilot/».
+  // «Grabar prueba de voz»: solo cuando la persona pulsa el botón. Queda en esta computadora, junto al registro.
+  const testDir = path.join(__dirname, 'logs', 'pruebas');
+  ipcMain.handle('testrec:save', (_e, buf) => {
+    const pcm = Buffer.from(buf), h = Buffer.alloc(44), name = 'prueba-' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.wav';
+    h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+    h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+    fs.mkdirSync(testDir, { recursive: true }); fs.writeFileSync(path.join(testDir, name), Buffer.concat([h, pcm]));
+    return name;
+  });
+  ipcMain.handle('testrec:delete', () => { let n = 0; try { for (const f of fs.readdirSync(testDir)) if (/^prueba-.*\.wav$/.test(f)) { fs.unlinkSync(path.join(testDir, f)); n++; } } catch { /* no hay */ } return n; });
   ipcMain.handle('voice:saveRec', (_e, buf) => {
     const dir = path.join(app.getPath('documents'), 'JM Copilot');
     fs.mkdirSync(dir, { recursive: true });

@@ -155,9 +155,9 @@ class EarlyCommit {
     while (end > this.sent && !/[.?!…,;:]$/.test(w[end - 1])) end--;
     if (end - this.sent < this.minNew) {
       // Mucho rato sin comas: se corta antes de una palabra que abre otra parte («y», «porque», «cuando»…).
-      if (sure - this.sent < 14) return null;
-      end = sure; while (end > this.sent + 7 && (!OPENERS.has(strip(w[end])) || ContinuousChunker.dangling(w.slice(this.sent, end).join(' ')))) end--;
-      if (end <= this.sent + 7) return null;
+      if (sure - this.sent < 9) return null;
+      end = sure; while (end > this.sent + 4 && (!OPENERS.has(strip(w[end])) || ContinuousChunker.dangling(w.slice(this.sent, end).join(' ')))) end--;
+      if (end <= this.sent + 4) return null;
     }
     const out = w.slice(this.sent, end).join(' ');
     this.rest = w.slice(end).join(' ');
@@ -308,7 +308,7 @@ function openEnd(text, pcm, cut) {
   const v = pitchTrack(pcm).filter(Boolean);
   if (v.length < 25) return text;
   const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
-  return med(v.slice(-6)) > med(v) * 1.2 ? bare + ',' : text;
+  return med(v.slice(-6)) > med(v) * 1.35 ? bare + ',' : text;
 }
 
 if (typeof module !== 'undefined') module.exports = { openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
