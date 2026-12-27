@@ -505,7 +505,7 @@ app.whenReady().then(() => {
       try { spanish = await toSpanish(spanish); } catch (err) { return { error: err.message, segs: 0 }; }
       send('voice:seg', { seg: 0, en: spanish });
       let bytes = 0;
-      try { await tts.synthesizeStream(rawCfg, spanish, u => { bytes += u.length; if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm, prevText: opts.prevText || '' }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1, secs: opts.pcm ? bytes / 48000 : 0 }; }
+      try { await tts.synthesizeStream(rawCfg, spanish, u => { bytes += u.length; if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm, prevText: opts.prevText || '', nextText: opts.nextText || '' }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1, secs: opts.pcm ? bytes / 48000 : 0 }; }
       catch (err) { send('voice:segEnd', { seg: 0, error: err.message }); return { error: err.message, segs: 1 }; }
     }
     let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;

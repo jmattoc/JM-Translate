@@ -301,3 +301,15 @@ test('no traducir dos veces cuando dos trozos se pisan', () => {
   assert.strictEqual(dropOverlap('hola equipo', 'buenos días a todos'), 'buenos días a todos');
   assert.strictEqual(dropOverlap('vamos a revisar', 'revisar el código'), 'revisar el código'); // una sola palabra no basta
 });
+
+test('Español: idea abierta termina en coma, frase cerrada en punto, y un tramo largo sin comas se corta en buen lugar', () => {
+  const { openEnd, EarlyCommit } = require('../renderer/transcript');
+  assert.strictEqual(openEnd('Fuimos a la casa de.', null), 'Fuimos a la casa de,');
+  assert.strictEqual(openEnd('Fuimos a la casa ayer.', null), 'Fuimos a la casa ayer.');
+  assert.strictEqual(openEnd('Fuimos a la casa ayer.', null, true), 'Fuimos a la casa ayer,');
+  assert.strictEqual(openEnd('¿Vienes?', null), '¿Vienes?');
+  const c = new EarlyCommit(), t = 'mi abuela cocinaba arroz con pollo todos los domingos por la tarde y mi abuelo contaba historias de cuando trabajaba';
+  assert.strictEqual(c.clause(t), null);
+  assert.strictEqual(c.clause(t), 'mi abuela cocinaba arroz con pollo todos los domingos por la tarde');
+  assert.strictEqual(c.final(t + ' en el puerto.'), 'y mi abuelo contaba historias de cuando trabajaba en el puerto.');
+});

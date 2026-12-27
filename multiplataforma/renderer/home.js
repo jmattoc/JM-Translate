@@ -60,7 +60,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function setLang(l) {
     cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome(); contLiveSync();
-    if (voice.on && contOn() && (contNatural() !== !!voice.captureNatural || directEs() !== !!voice.captureDirect)) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
+    if (voice.on && contOn() && ((lang() === 'es') !== !!voice.captureNatural || directEs() !== !!voice.captureDirect)) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
   }
 
   /** Un solo botón: enciende los subtítulos y tu voz, o apaga todo. */

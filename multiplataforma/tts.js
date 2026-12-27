@@ -42,6 +42,7 @@ function buildElevenRequest(cfg, text, opts = {}) {
         ...(model === 'eleven_multilingual_v2' ? {} : { language_code: cfg.ttsLang || 'en' }), // ese modelo detecta el idioma solo
         // Lo que tu voz acaba de decir: así la entonación continúa en vez de arrancar cada pedazo como frase nueva.
         ...(opts.prevText ? { previous_text: String(opts.prevText).slice(-500) } : {}),
+        ...(opts.nextText ? { next_text: String(opts.nextText).slice(0, 200) } : {}), // lo que viene: la frase no se cierra antes de tiempo
         voice_settings: { ...(VOICE_TONES[cfg.voiceTone2] || VOICE_TONES.calm), ...(cfg.voiceStability ? { stability: cfg.voiceStability } : {}), speed: cfg.voiceSpeed || 1.0 },
       }),
     },

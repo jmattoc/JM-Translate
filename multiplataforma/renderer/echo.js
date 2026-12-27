@@ -72,7 +72,7 @@ class EchoGuard {
     }
 // Medido con voz pasada por «teléfono», eco de cuarto y ruido: con frases largas no hay confusión; con cortas se exige más,
     // y si además el texto coincide, basta un poco menos.
-    const secs = m.length * ECHO_HOP / ECHO_RATE, limit = (secs >= 3 ? 0.42 : secs >= 1.8 ? 0.46 : secs >= 1 ? 0.56 : 0.62) - (textSim >= 0.6 ? 0.14 : 0);
+    const secs = m.length * ECHO_HOP / ECHO_RATE, limit = (secs >= 1.8 ? 0.56 : secs >= 1 ? 0.6 : 0.64) - (textSim >= 0.6 ? 0.18 : 0);
     this.last = { ...best, limit };
     return best.score >= limit ? { kind: best.kind, score: Math.round(best.score * 100) / 100 } : null;
   }

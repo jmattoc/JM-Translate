@@ -430,8 +430,8 @@ async function startVoiceNow() {
     const mic = await physicalMicId();
     // En español natural se convierte tu audio tal cual: los filtros del navegador (ruido, volumen, eco) lo vuelven metálico.
     // La cancelación de eco queda solo si escuchas por parlantes.
-    const natural = contOn() && contNatural(), headset = await usingHeadphones();
-    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !(natural && headset), noiseSuppression: !natural, autoGainControl: true } }); // el volumen automático sí: sin él la voz llegaba bajísima y se convertía mal
+    const natural = contOn() && cfg.voiceLang === 'es', headset = await usingHeadphones();
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !(natural && headset), noiseSuppression: !natural, autoGainControl: true } }); // en español, sin filtros: el cancelador de eco borraba lo que decías mientras sonaba tu voz clonada, y el de ruido se comía a quien habla lejos. El volumen automático sí: sin él la voz llegaba bajísima y se convertía mal
     voice.captureNatural = natural; voice.captureDirect = directEs();
     window.jmc.log(`MIVOZ micrófono ${natural ? 'sin filtros' : 'con filtros'}${headset ? ', audífonos' : ', parlantes'}`);
   } catch (err) {

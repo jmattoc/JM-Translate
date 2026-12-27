@@ -126,6 +126,7 @@ class ContinuousChunker {
  * se envían a traducir sin esperar a que hagas una pausa. Las últimas palabras siempre esperan (pueden cambiar).
  * Al llegar el texto final de ese tramo, solo se envía lo que faltaba.
  */
+const OPENERS = new Set(['y', 'pero', 'porque', 'cuando', 'que', 'para', 'donde', 'entonces', 'aunque', 'si', 'como', 'mientras', 'hasta', 'después', 'luego']);
 class EarlyCommit {
   constructor(minNew = 5, hold = 2) { this.minNew = minNew; this.hold = hold; this.reset(); }
   reset() { this.sent = 0; this.last = []; this.sentWords = []; }
@@ -150,9 +151,16 @@ class EarlyCommit {
     while (k < w.length && k < this.last.length && w[k] === this.last[k]) k++;
     this.last = w;
     let end = Math.min(k, w.length - this.hold);
+    const sure = end;
     while (end > this.sent && !/[.?!…,;:]$/.test(w[end - 1])) end--;
-    if (end - this.sent < this.minNew) return null;
+    if (end - this.sent < this.minNew) {
+      // Mucho rato sin comas: se corta antes de una palabra que abre otra parte («y», «porque», «cuando»…).
+      if (sure - this.sent < 14) return null;
+      end = sure; while (end > this.sent + 7 && (!OPENERS.has(strip(w[end])) || ContinuousChunker.dangling(w.slice(this.sent, end).join(' ')))) end--;
+      if (end <= this.sent + 7) return null;
+    }
     const out = w.slice(this.sent, end).join(' ');
+    this.rest = w.slice(end).join(' ');
     this.sentWords = w.slice(0, end); this.sent = end;
     return out;
   }
@@ -277,4 +285,30 @@ function speechStyle(pcm, text, ref = 15, laughing = false) {
   return { speed: Math.round(speed * 100) / 100, lively: Math.round(lively * 100) / 100, letters };
 }
 
-if (typeof module !== 'undefined') module.exports = { speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/** Tono de la voz (Hz) en cada cuadro de 40 ms con sonido. */
+function pitchTrack(pcm) {
+  const out = [];
+  for (let o = 0; o + 1280 <= pcm.length; o += 320) {
+    let e = 0; for (let i = 0; i < 640; i++) e += pcm[o + i] * pcm[o + i];
+    let best = 0, at = 0;
+    if (e > 640 * 150 * 150) for (let lag = 40; lag <= 210; lag++) { // 76 a 400 Hz
+      let c = 0, b = 0; for (let i = 0; i < 640; i += 2) { c += pcm[o + i] * pcm[o + i + lag]; b += pcm[o + i + lag] * pcm[o + i + lag]; }
+      const r = 2 * c / Math.sqrt(e * 2 * b + 1); if (r > best + 0.02) { best = r; at = lag; }
+    }
+    out.push(best > 0.6 ? 16000 / at : 0);
+  }
+  return out;
+}
+/** «Me gusta el pan.» o «Me gusta el pan…» (y sigue): si la voz no bajó al final, o la frase quedó colgando, el punto pasa a coma. */
+function openEnd(text, pcm, cut) {
+  if (!/[^.]\.$/.test(text)) return text;
+  const bare = text.slice(0, -1);
+  if (cut || ContinuousChunker.dangling(bare)) return bare + ','; // cut: lo cortó la app a mitad de camino, no la persona
+  if (!pcm || pcm.length < 16000 || bare.split(/\s+/).length < 4) return text;
+  const v = pitchTrack(pcm).filter(Boolean);
+  if (v.length < 25) return text;
+  const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+  return med(v.slice(-6)) > med(v) * 1.2 ? bare + ',' : text;
+}
+
+if (typeof module !== 'undefined') module.exports = { openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };

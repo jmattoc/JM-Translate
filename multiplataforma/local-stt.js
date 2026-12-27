@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { looksEnglish } = require('./ai');
 // Hilos por motor: hay hasta dos motores a la vez (la reunión y tu micrófono). Con 4 cada uno se peleaban el procesador.
 // Ahora depende de los núcleos: 8 núcleos → 2 hilos por motor (4 en total, la mitad), 12 o más → 4. Nunca menos de 2,
 // para no alargar la espera de cada frase.
@@ -108,6 +109,33 @@ function createRecognizer(modelsDir, sherpa = require('sherpa-onnx-node'), threa
   });
 }
 
+const countWords = t => String(t).split(/\s+/).filter(Boolean).length;
+const EN_WORDS = new Set("the of with and when was were is it it's that this to you they they're he she my for at we had have what when's i i'm oh yeah yes your from but not are do did all time great his her".split(' '));
+/** ¿Hay inglés metido en el texto? (palabras que en español no existen) */
+function englishMix(t) { const w = String(t).toLowerCase().split(/[^a-záéíóúüñ']+/).filter(Boolean); return w.filter(x => EN_WORDS.has(x)).length >= Math.max(1, w.length * 0.12); }
+/** Frase en español con una o dos palabritas en inglés («When yo era pequeña… in una casa»): se escriben como sonaron. */
+const RESPELL = { when: 'cuando', in: 'en', and: 'y', of: 'de', the: 'el', my: 'mi', with: 'con' };
+function respell(t) {
+  const w = t.split(/\s+/), n = w.filter(x => RESPELL[x.toLowerCase()]).length;
+  if (!n || w.length < 6 || n > w.length * 0.25 || looksEnglish(t) || !/[áéíóúñ]|\b(el|la|los|las|una?|que|por|mis?|con|está|para|y|se|no)\b/i.test(t)) return t;
+  return w.map(x => { const e = RESPELL[x.toLowerCase()]; return !e ? x : x[0] === x[0].toUpperCase() ? e[0].toUpperCase() + e.slice(1) : e; }).join(' ');
+}
+/** El punto más callado cerca de la mitad, para no partir una palabra. */
+function quietCut(x) {
+  let best = Infinity, at = x.length >> 1;
+  for (let o = Math.floor(x.length * 0.35); o + 1600 < x.length * 0.65; o += 320) { let e = 0; for (let i = o; i < o + 1600; i++) e += x[i] * x[i]; if (e < best) { best = e; at = o + 800; } }
+  return at;
+}
+/** La guía en español: el inicio de la grabación de ejemplo que ya viene con el motor, cortada a media frase. */
+function loadGuide(modelsDir, sherpa) {
+  try {
+    const w = sherpa.readWave(path.join(modelsDir, MODEL_DIR_NAME, 'test_wavs', 'es.wav'), false);
+    const step = w.sampleRate / RATE, n = Math.floor(51200 / step), g = new Float32Array(n + Math.round(RATE * 0.3)); // «No preguntes qué puede hacer tu país por»
+    for (let i = 0; i < n; i++) { const x = i * step, k = Math.floor(x), f = x - k; g[i] = w.samples[k] * (1 - f) + (w.samples[k + 1] || 0) * f; }
+    return g;
+  } catch { return null; } // sin ese archivo, se reconoce como antes
+}
+
 class LocalStt {
   // opts.minSilence: segundos de silencio para cortar un pedazo (0.4 normal; ~0.28 en modo continuo).
   // opts.firstInterim: segundos de voz antes del primer texto provisional (sirve para detectar rápido que el otro habla).
@@ -130,11 +158,8 @@ class LocalStt {
     this.interimCount = 0;
     this.recognizer = opts.recognizer || createRecognizer(modelsDir, sherpa, opts.threads); // compartido entre canales: ~650 MB menos
     this.lagging = false; // true: vamos atrasados, se saltan los textos provisionales
-    this.vad = new sherpa.Vad({
-      sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: opts.minSilence || 0.4, maxSpeechDuration: opts.maxSpeech || 6, windowSize: 512 },
-      sampleRate: RATE,
-      numThreads: 1,
-    }, 60);
+    this.opts = opts;
+    this.makeVad();
     this.pending = new Float32Array(0); // lo que falta pasar al VAD (en ventanas de 512)
     this.before = [];                     // los ~0.35 s previos: el detector avisa tarde y se perdía la primera palabra («No…»)
     this.speech = [];                     // audio de la frase en curso, para el texto provisional
@@ -142,6 +167,46 @@ class LocalStt {
     this.sinceInterim = 0;
     this.silence = 0;
     this.spoke = false;                   // hubo voz desde el último fin de turno
+  }
+
+  /** El corte de frases depende del idioma de salida: en español, pausas más largas y tramos largos, para no partir ideas. */
+  makeVad() {
+    const o = this.opts, es = this.guessEnd;
+    this.vad = new this.sherpa.Vad({
+      sileroVad: { model: modelPaths(this.modelsDir).vad, threshold: es ? 0.4 : 0.5, minSpeechDuration: es ? 0.2 : 0.25, minSilenceDuration: es ? 0.45 : o.minSilence || 0.4, maxSpeechDuration: es ? 40 : o.maxSpeech || 6, windowSize: 512 },
+      sampleRate: RATE,
+      numThreads: 1,
+    }, 60);
+    this.hist = []; this.histAt = 0; this.fed = 0; this.lastEnd = 0; // audio reciente, para completar los bordes de cada tramo
+    if (es && this.guide === undefined) this.guide = loadGuide(this.modelsDir, this.sherpa);
+  }
+  setSpanish(on) { if (!!on === this.guessEnd) return; this.guessEnd = !!on; this.makeVad(); this.speech = []; this.speechLen = 0; this.quiet = 0; this.guessed = false; }
+
+  /** El detector recorta el inicio y el final suaves de las palabras: aquí se devuelve el tramo con sus bordes, sin pisar el anterior. */
+  wholeSegment(seg) {
+    if (!this.guessEnd || seg.start === undefined) return seg.samples;
+    const end = Math.min(this.fed, seg.start + seg.samples.length + Math.round(RATE * 0.06));
+    const from = Math.max(this.lastEnd, seg.start - Math.round(RATE * 0.35), this.histAt);
+    this.lastEnd = seg.start + seg.samples.length;
+    if (end - from < RATE * 0.12) return new Float32Array(0);
+    const out = new Float32Array(end - from);
+    let at = this.histAt;
+    for (const b of this.hist) { const a = Math.max(from, at), z = Math.min(end, at + b.length); if (z > a) out.set(b.subarray(a - at, z - at), a - from); at += b.length; }
+    return out;
+  }
+
+  /** Hablando de corrido (o con ruido de fondo) el detector no cierra: a los 9 s se corta en el punto más callado de los últimos 3.5 s. */
+  cutLong() {
+    const all = concat(this.speech, this.speechLen), W = 512, n = Math.floor(all.length / W), e = [];
+    for (let k = 0; k < n; k++) { let x = 0; for (let i = k * W; i < (k + 1) * W; i++) x += all[i] * all[i]; e.push(x); }
+    let best = Infinity, at = n - 1;
+    for (let k = Math.max(1, n - Math.round(RATE * 3.5 / W)); k < n - 6; k++) { const v = e[k - 1] + e[k] + e[k + 1]; if (v < best) { best = v; at = k; } }
+    const cut = at * W + W / 2, rest = all.slice(cut);
+    this.lastEnd = this.fed - rest.length; // cuando el detector cierre, solo queda lo que sigue
+    this.guessed = false; this.quiet = 0; this.cutting = true;
+    this.emitSegment(all.slice(0, cut), false, false, null);
+    this.cutting = false;
+    this.speech = [rest]; this.speechLen = rest.length; this.sinceInterim = 0; this.interimCount = 0;
   }
 
   /** «¿Quién habla?» se puede cambiar con la voz encendida: con huella, solo pasa esa voz; sin huella, cualquiera. */
@@ -152,7 +217,35 @@ class LocalStt {
     this.phraseWho = null;
   }
 
+  /**
+   * En la salida en español, el motor escucha primero unas palabras en español (la guía) y después a la persona. Sin eso,
+   * con la voz lejos del micrófono se pasaba solo al inglés y escribía cosas como «Oh no, they're feeling». El texto de la guía se descarta.
+   */
   decode(samples) {
+    if (!this.guessEnd || !this.guide) return this.decodePlain(samples);
+    let peak = 0.01; for (const v of samples) { const a = Math.abs(v); if (a > peak) peak = a; }
+    const g = Math.min(20, 0.7 / peak), G = this.guide.length, all = new Float32Array(G + samples.length);
+    all.set(this.guide); for (let i = 0; i < samples.length; i++) all[G + i] = samples[i] * g;
+    const stream = this.recognizer.createStream();
+    stream.acceptWaveform({ samples: all, sampleRate: RATE });
+    this.recognizer.decode(stream);
+    const r = this.recognizer.getResult(stream), from = G / RATE - 0.12;
+    let i = 0; while (i < r.tokens.length && r.timestamps[i] < from) i++;
+    const text = respell(r.tokens.slice(i).join('').trim().replace(/^[.,;:…\s]+/, '')), secs = samples.length / RATE, n = countWords(text);
+    if (secs < 0.6 || (n >= secs * 1.2 && !englishMix(text))) return text;
+    // Salió inglés, mezclado o muy corto. O quien habla usó inglés de verdad, o el motor se confundió: los tramos cortos no fallan así.
+    const plain = this.decodePlain(samples);
+    if (n && !englishMix(plain) && countWords(plain) < n * 1.6) return text;
+    if (!englishMix(plain) && countWords(plain) >= secs * 1.2) return plain;
+    if (secs > 2.4) {
+      const cut = quietCut(samples), a = this.decode(samples.subarray(0, cut)), b = this.decode(samples.subarray(cut));
+      const both = (a.replace(/[.,]$/, '') + ' ' + b).trim();
+      if (!englishMix(both) || !looksEnglish(both)) return both;
+    }
+    return n && !englishMix(text) ? text : plain;
+  }
+
+  decodePlain(samples) {
     const stream = this.recognizer.createStream();
     stream.acceptWaveform({ samples, sampleRate: RATE });
     this.recognizer.decode(stream);
@@ -171,6 +264,7 @@ class LocalStt {
     let off = 0;
     for (; off + 512 <= all.length; off += 512) {
       const win = all.subarray(off, off + 512);
+      if (this.guessEnd) { this.hist.push(win.slice()); this.fed += 512; if (this.hist.length > 640) { this.histAt += this.hist.shift().length; } }
       this.vad.acceptWaveform(win);
       if (this.vad.isDetected()) {
         this.vadOn = (this.vadOn || 0) + 512;
@@ -180,6 +274,7 @@ class LocalStt {
         this.speechLen += 512;
         this.sinceInterim += 512;
         if (this.guessEnd) this.watchEnd(win);
+        if (this.guessEnd && this.speechLen >= RATE * 9) this.cutLong();
         if (this.live) this.livePush(false);
       } else {
         this.silence += 512;
@@ -189,7 +284,7 @@ class LocalStt {
     }
     this.pending = all.slice(off);
 
-    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.guessEnd ? RATE * 1.5 : this.interimCount ? this.interimEvery : this.firstInterim)) {
+    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.guessEnd ? RATE * 1.0 : this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
@@ -335,6 +430,8 @@ class LocalStt {
     while (!this.vad.isEmpty()) {
       const seg = this.vad.front(false); // false: Electron no admite buffers externos
       this.vad.pop();
+      const samples = this.wholeSegment(seg);
+      if (!samples.length) { this.speech = []; this.speechLen = 0; this.guessed = false; this.quiet = 0; this.sinceInterim = 0; this.interimCount = 0; continue; }
       const L = this.L, live = !!(this.live && L && L.sent && !L.hold);
       if (live && !this.guessed) this.livePush(true);
       if (L) { L.sent = 0; L.hold = false; }
@@ -345,56 +442,61 @@ class LocalStt {
       this.phraseWho = null;
       this.sinceInterim = 0;
       this.interimCount = 0;
-      const text = guessOk && this.guessText ? this.guessText : this.decode(seg.samples); // ya se transcribió al adelantarla: no se repite
-      // RISA (detectada por cómo suena): pasa tu audio real, sin traducir. Si además hablaste, se traducen
-      // las palabras y la risa va justo después, con tu voz real.
-      if (this.passNonSpeech && this.laugh && seg.samples.length >= RATE * 0.3) {
-        const L = this.laugh.score(seg.samples);
-        if (L >= 0.3) {
-          const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-          const pure = isNonSpeech(text) || words.length <= 1;
-          let clip = seg.samples, where = 'sola';
-          if (!pure) {
-            const r = this.laugh.region(seg.samples);
-            if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
-            else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
-            const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true; m.guessOk = guessOk; if (live) m.live = L.id; m.pcm = toPcm(seg.samples);
-            if (!who || who.me) { this.spoke = true; this.onMessage(m); }
-          }
-          if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
-          if (clip && clip.length <= RATE * 5) {
-            this.lastLaughAt = Date.now();
-            const pcm = new Int16Array(clip.length);
-            for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(clip[i] * 32767)));
-            this.onMessage({ type: 'NonSpeech', kind: 'risa', where, text, secs: Math.round(clip.length / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(L * 100) / 100, pcm });
-          }
-          continue;
+      this.emitSegment(samples, guessOk, live, L);
+    }
+  }
+
+  emitSegment(samples, guessOk, live, L) {
+    const seg = { samples };
+    const text = guessOk && this.guessText ? this.guessText : this.decode(seg.samples); // ya se transcribió al adelantarla: no se repite
+    // RISA (detectada por cómo suena): pasa tu audio real, sin traducir. Si además hablaste, se traducen
+    // las palabras y la risa va justo después, con tu voz real.
+    if (this.passNonSpeech && this.laugh && seg.samples.length >= RATE * 0.3) {
+      const L = this.laugh.score(seg.samples);
+      if (L >= 0.3) {
+        const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+        const pure = isNonSpeech(text) || words.length <= 1;
+        let clip = seg.samples, where = 'sola';
+        if (!pure) {
+          const r = this.laugh.region(seg.samples);
+          if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
+          else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
+          const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true; m.guessOk = guessOk; if (live) m.live = L.id; m.pcm = toPcm(seg.samples);
+          if (!who || who.me) { this.spoke = true; this.onMessage(m); }
         }
-      }
-      // Sonido sin palabras que no es risa («mmm», «ah»), tuyo: también pasa tal cual.
-      if (this.passNonSpeech && isNonSpeech(text)) {
-        const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
-        const who = this.isMe(seg.samples, false);
-        // «mmm», «ah» (lo que no es risa): tiene que ser claramente tu voz y durar poco.
-        const mine = !who || who.me;
-        if (secs < 0.3 || secs > 2 || p.db <= -45 || !mine) {
-          this.onMessage({ type: 'NonSpeechSkip', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score });
-        } else {
-          const pcm = new Int16Array(seg.samples.length);
-          for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(seg.samples[i] * 32767)));
-          this.onMessage({ type: 'NonSpeech', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score, pcm });
+        if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
+        if (clip && clip.length <= RATE * 5) {
+          this.lastLaughAt = Date.now();
+          const pcm = new Int16Array(clip.length);
+          for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(clip[i] * 32767)));
+          this.onMessage({ type: 'NonSpeech', kind: 'risa', where, text, secs: Math.round(clip.length / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(L * 100) / 100, pcm });
         }
-        continue;
+        return;
       }
-      if (text) {
-        const who = this.isMe(seg.samples);
-        if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score, other: who.other }); continue; } // otra voz: no se traduce
-        this.spoke = true;
-        this.lastSpeechAt = Date.now();
-        const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.guessOk = guessOk; if (live) m.live = L.id;
-        m.pcm = toPcm(seg.samples);
-        this.onMessage(m);
+    }
+    // Sonido sin palabras que no es risa («mmm», «ah»), tuyo: también pasa tal cual.
+    if (this.passNonSpeech && isNonSpeech(text)) {
+      const secs = seg.samples.length / RATE, p = prosody(seg.samples, '');
+      const who = this.isMe(seg.samples, false);
+      // «mmm», «ah» (lo que no es risa): tiene que ser claramente tu voz y durar poco.
+      const mine = !who || who.me;
+      if (secs < 0.3 || secs > 2 || p.db <= -45 || !mine) {
+        this.onMessage({ type: 'NonSpeechSkip', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score });
+      } else {
+        const pcm = new Int16Array(seg.samples.length);
+        for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(seg.samples[i] * 32767)));
+        this.onMessage({ type: 'NonSpeech', text, secs: Math.round(secs * 10) / 10, db: p.db, score: who && who.score, pcm });
       }
+      return;
+    }
+    if (text) {
+      const who = this.isMe(seg.samples);
+      if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score, other: who.other }); return; } // otra voz: no se traduce
+      this.spoke = true;
+      this.lastSpeechAt = Date.now();
+      const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.guessOk = guessOk; if (live) m.live = L.id;
+      m.pcm = toPcm(seg.samples); if (this.cutting) m.cut = true;
+      this.onMessage(m);
     }
   }
 }

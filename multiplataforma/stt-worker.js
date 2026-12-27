@@ -29,7 +29,7 @@ process.parentPort.on('message', e => {
   } else if (m.type === 'audio' && c) {
     try { c.stt.lagging = !!m.at && Date.now() - m.at > LAG_MS; c.stt.feed(new Int16Array(m.buf)); } catch (err) { fail(err); }
   } else if (m.type === 'voice' && c) {
-    try { c.stt.setVoice(m.voicePrint, m.minScore); if (m.guessEnd !== undefined) c.stt.guessEnd = !!m.guessEnd; if (m.live !== undefined) c.stt.live = !!m.live; } catch (err) { fail(err); }
+    try { c.stt.setVoice(m.voicePrint, m.minScore); if (m.guessEnd !== undefined) c.stt.setSpanish(m.guessEnd); if (m.live !== undefined) c.stt.live = !!m.live; } catch (err) { fail(err); }
   } else if (m.type === 'end' && c) {
     try { c.stt.endNow(); } catch (err) { fail(err); }
   } else if (m.type === 'decode') {

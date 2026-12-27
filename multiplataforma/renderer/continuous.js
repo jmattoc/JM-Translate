@@ -175,6 +175,7 @@ function onContMessage(m) {
   if (!text) return;
   if (m.prosody && m.me !== false) cont.prosody = m.laughing ? { ...m.prosody, db: m.prosody.db + 6 } : m.prosody; // cómo estás hablando ahora (riéndote → más expresivo)
   if (m.is_final && m.score !== undefined) window.jmc.log(`MIVOZ tu voz (${m.score})`);
+  if (cfg.voiceLang === 'es' && (m.is_final || m.guess)) text = openEnd(text, m.pcm, m.cut); // el motor pone punto en cada pausa, aunque la idea siga
   // Eco: lo que acaba de sonar volvió al micrófono (por otro celular cerca, por ejemplo). No se repite.
   if (m.pcm && soundEcho(m.pcm, text, m.is_final)) {
     if (cont.guess) { streamJobs.delete(cont.guess.id); cont.guess = null; }
@@ -190,7 +191,7 @@ function onContMessage(m) {
       // En español no se corta a media idea: si la frase es larga, sale por partes en las comas y los puntos.
       if (m.guess) { contStyle(m, text); contGuess(text); return; }
       const part = cont.early.clause(text);
-      if (part) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + part : part); }
+      if (part) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + part : part, '', null, cont.early.rest); }
       return;
     }
     if (m.guess) return;
@@ -215,7 +216,8 @@ function onContMessage(m) {
 const contNatural = () => cfg.voiceLang === 'es' && !!cfg.esMethod && cfg.esMethod.kind === 'sts' && cfg.esNatural !== false && (cfg.ttsProvider || 'elevenlabs') === 'elevenlabs';
 const ES_SHORT = /[áéíóúñ¿¡]|\b(hola|si|no|ya|gracias|bueno|listo|claro|vale|chau|adios|oye|mira|espera|dale|perfecto|ok|okay)\b/i;
 /** Ruido de fondo que el reconocedor escribe como «Yeah», «True», «Thank you»: corto, bajito y sin nada de español. */
-function backgroundNoise(text, p) { return !!p && p.db < -30 && text.split(/\s+/).length <= 3 && !isSpanishText(text) && !ES_SHORT.test(text); }
+const EN_FILLER = /^(yeah|yes|yep|true|thanks?|thank|you|okay|ok|uh|um|mm|mhm|hmm|huh|oh|so|and|the|a|i|it|it's|is|see|know|bye|right|for|us|hold|come|on|what|well|good|very|cool|jenny|awesome|t)$/i;
+function backgroundNoise(text, p) { const w = text.replace(/[.,!?…]/g, '').split(/\s+/); return !!p && p.db < -30 && w.length <= 3 && w.every(x => EN_FILLER.test(x)); }
 /** Volumen parejo antes de convertir: con la voz muy baja, el resultado sale débil y con acento raro. */
 function levelPcm(pcm) {
   let sum = 0, peak = 1, n = 0;
@@ -333,18 +335,20 @@ function contGuess(text) {
   window.jmc.voiceSpeakStream(id, full, [], { pcm: true, lang: 'es', prevText, es: cont.es })
     .catch(err => ({ error: err.message })).then(r => { job.result = r; job.finished = true; job.notify(); });
 }
+/** Cómo termina: pregunta, exclamación, cerrada o abierta (sigue). */
+const endMark = t => { const c = String(t).trim().slice(-1); return c === '?' || c === '!' ? c : c === '.' ? '.' : ','; };
 /** ¿Ya se había pedido esta misma frase? (se ignoran mayúsculas y puntuación) */
 function takeGuess(text) {
   const g = cont.guess; cont.guess = null;
   if (!g) return null;
-  const same = g.text.split(/\s+/).map(strip).join(' ') === String(text).split(/\s+/).map(strip).join(' ');
+  const same = g.text.split(/\s+/).map(strip).join(' ') === String(text).split(/\s+/).map(strip).join(' ') && endMark(g.text) === endMark(text); // con otro final, la entonación sería otra
   if (same && Date.now() - g.at < 4000 && !(g.job.result && g.job.result.error)) return g;
   streamJobs.delete(g.id);
   return null;
 }
 
 /** Envía un pedazo: se traduce siguiendo lo anterior y su voz se pone en la cola, pegada a lo que ya suena. */
-function contSend(text, lang = '', given = null) { // given: el audio ya viene en camino (voz a voz)
+function contSend(text, lang = '', given = null, nextText = '') { // given: el audio ya viene en camino (voz a voz)
   // lang: solo en «Responder por mí», el idioma en que se contesta ('es' o 'en')
   const auto = !!lang, outLang = lang || (cfg.voiceLang === 'es' ? 'es' : 'en'), raw = outLang === 'es';
   clearTimeout(cont.timer);
@@ -352,17 +356,18 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
   if (!auto && window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
   if (window.kbHear) window.kbHear('me', text);
   // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
-  if (!given && cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
+  if (!raw && !given && cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
     const cut = dropOverlap(cont.lastEs, text);
     // Si lo repetiste a propósito (la misma frase entera, segundos después), se dice otra vez.
     if (cut !== text && !(Date.now() - cont.lastEsAt > 3000 && !cut.trim())) { window.jmc.log(`MIVOZ trozo repetido quitado [${text}] → [${cut}]`); text = cut; if (!text.trim()) return; }
   }
   cont.lastEs = text; cont.lastEsAt = Date.now();
   if (!raw && looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
-  if (isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
+  // En español ya se comparó el sonido (soundEcho): por el texto se borraban frases tuyas que repetían palabras del otro.
+  if (!raw && isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
   // Tu propia voz en inglés volviendo al micrófono (por los parlantes): es tu voz clonada, así que la huella dice «tú».
   // Se compara con lo que acabas de decir en inglés y se descarta, si no se repite en bucle («I'm really happy» ×3).
-  if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
+  if (!raw && window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
   $('voiceInterim').textContent = '';
   const gen = cont.gen, t0 = Date.now();
   // Si el pedazo anterior fue hace poco y no cerró la idea, el nuevo lo continúa.
@@ -386,8 +391,9 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
   const id = ahead ? ahead.id : ++streamSeq;
   const job = ahead ? ahead.job : { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   if (!ahead) streamJobs.set(id, job);
-  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, es: raw ? (auto ? { speed: 1, lively: 0.4 } : cont.es) : undefined, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, nextText, es: raw ? (auto ? { speed: 1, lively: 0.4 } : cont.es) : undefined, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
+  if (raw) { cont.prevEn = [Date.now() - cont.prevAt < 8000 ? cont.prevEn : '', text].filter(Boolean).join(' ').split(/\s+/).slice(-60).join(' '); cont.prevAt = Date.now(); } // en español ya se sabe qué va a sonar: lo siguiente continúa desde aquí
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {
     let en = '', firstAt = 0, words = 0;
@@ -401,7 +407,7 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
       const before = words, segWords = seg.en.split(/\s+/).filter(Boolean).length;
       const startsIn = cont.player ? cont.player.backlog() : 0;
       setTimeout(() => line.progress(before + segWords * 0.5), startsIn * 1000 + 300);
-      await feedSeg(seg, gen, () => { if (!firstAt) firstAt = Date.now() - t0; });
+      await feedSeg(seg, gen, () => { if (!firstAt) firstAt = Date.now() - t0; }, raw ? (endMark(text) === ',' ? 0.04 : 0.16) : null);
       words += segWords;
       if (seg.error) window.jmc.log('MIVOZ voz error ' + seg.error);
     }
@@ -411,8 +417,7 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
     if (gen !== cont.gen) { line.set((en || '…') + ' ✋', Date.now() - t0); window.jmc.log(`MIVOZ continuo interrumpido [${text}]`); return; }
     if (r.error && !en) { line.set('⚠ ' + friendly(r.error)); voiceUi(friendly(r.error), 'error'); return; }
     if (!en) { line.remove(); return; }
-    cont.prevEn = prev ? prev + ' ' + en : en;
-    cont.prevAt = Date.now();
+    if (!raw) { cont.prevEn = prev ? prev + ' ' + en : en; cont.prevAt = Date.now(); }
     voice.said.push(en);
     if (raw && r.secs > 1) { const n = (en.match(/\p{L}|\p{N}/gu) || []).length, sp = (cont.es && cont.es.speed) || 1; cont.esRef = (cont.esRef || 15) * 0.7 + Math.min(22, Math.max(10, n / r.secs / sp)) * 0.3; } // aprende el ritmo natural de tu voz clonada
     const left = cont.player ? cont.player.backlog() : 0;
@@ -449,19 +454,27 @@ function contPushLaugh(m) {
 }
 
 /** Pasa el audio de un pedazo al reproductor a medida que llega. Termina cuando llegó todo. */
-function feedSeg(seg, gen, onFirst) {
+/** tail: segundos de silencio que se dejan al final (la voz generada trae más, y eso separaba las ideas). null = tal cual. */
+function feedSeg(seg, gen, onFirst, tail = null) {
   if (cont.player) cont.player.fresh = true; // frase nueva: el silencio de antes no es un corte
   cont.lastOut = [];
+  let held = new Uint8Array(0);
+  const play = u => { const f32 = cont.player.push(u); if (f32) { contRecord(f32); cont.lastOut.push(f32); } };
+  const finish = () => { if (tail === null || !held.length || gen !== cont.gen || !cont.player) return; const n = Math.min(held.length - held.length % 2, Math.round(tail * CONT_PCM_RATE) * 2); if (n) play(held.slice(0, n)); };
   return new Promise(resolve => {
     const f = u => {
-      if (u === null) { seg.subs.delete(f); return resolve(); }
+      if (u === null) { seg.subs.delete(f); finish(); return resolve(); }
       if (gen !== cont.gen || !cont.player) return;
       onFirst();
-      const f32 = cont.player.push(u);
-      if (f32) { contRecord(f32); cont.lastOut.push(f32); }
+      if (tail === null) return play(u);
+      const all = new Uint8Array(held.length + u.length); all.set(held); all.set(u, held.length);
+      let k = all.length - all.length % 2; // hasta la última muestra con sonido; el silencio espera a ver si sigue algo
+      while (k > 1 && Math.abs((all[k - 2] | all[k - 1] << 8) << 16 >> 16) < 260) k -= 2;
+      if (k > 1) play(all.slice(0, k));
+      held = all.slice(k > 1 ? k : 0);
     };
     seg.chunks.forEach(u => f(u));
-    if (seg.ended) return resolve();
+    if (seg.ended) { finish(); return resolve(); }
     seg.subs.add(f);
   });
 }
@@ -487,7 +500,7 @@ function contRecord(f32) {
 window.onOtherSpeech = text => {
   if (!(window.isOwnVoiceEcho && window.isOwnVoiceEcho(text))) cont.otherAt = Date.now();
   if (!contOn() || !voice.on || !cont.player || cfg.voiceBargeIn === false) return;
-  if (contNatural()) return;                                // en español tu voz sale casi a la vez, como en una llamada normal: no se corta a mitad de frase
+  if (cfg.voiceLang === 'es') return;                       // en español tu voz sale casi a la vez, como en una llamada normal: no se corta a mitad de frase
   if (cont.player.backlog() < 0.15) return;                 // no estás sonando: nada que cortar
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) return; // es tu propia voz en inglés volviendo
   if (window.isEsEcho && window.isEsEcho(text)) return;            // es la voz en español de tus audífonos
