@@ -28,6 +28,7 @@
     <button id="replayBtn" title="Tu última frase, tal como salió, solo por tus audífonos">🔁 Oír cómo salió mi voz</button>
     <button id="meetingBtn" title="Modo reunión: revisa que todo esté listo y no guarda lo que se dice ni graba la conversación">🛡 Modo reunión privada</button>
     <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘 Historial y resumen</button>
+    <button id="talkBtn" title="Habla con tu asistente: usa tu voz y lo que sabe de ti">💬 Conversar con mi asistente</button>
     <h4>Practicar</h4>
     <button id="trainOpenBtn" title="Escucha y repite con tu voz, y prepara tu daily">🎧 Entrenar mi inglés</button>
     <button id="prepOpenBtn" title="Preguntas preparadas para esta oferta">📋 Practicar una entrevista</button>
@@ -72,6 +73,7 @@
       <div class="seg" role="group" aria-labelledby="homeWhoLabel"><button type="button" data-who="any">Cualquiera</button><button type="button" data-who="me">Solo yo</button></div></div>
     <p id="homeWhoNote" class="note"></p>
     <button id="homeStart" class="primary big" type="button">▶ Empezar a hablar</button>
+    <button id="homeTalk" class="big" type="button">💬 Conversar con mi asistente</button>
     <button id="homeListen" class="linklike" type="button">Solo quiero leer en español lo que dicen</button>
   </section>
   <section id="lines" class="lines"></section>
@@ -105,6 +107,15 @@
     </div>
     <p id="setupMsg" class="setup-msg" role="status"></p>
     <menu><button id="setupClose" type="button">Ahora no</button><button id="setupBack" type="button">Atrás</button><button id="setupNext" type="button" class="primary">Continuar</button></menu>
+  </dialog>
+
+  <dialog id="talk">
+    <h2>💬 Tu asistente, con tu voz</h2>
+    <p class="note">Sabe lo que está en «Lo que sé» y en tu perfil. Es una IA que actúa el ánimo; si lo pones a hablar con otras personas, avísales.</p>
+    <p id="talkState" class="talk-state" role="status"></p>
+    <div id="talkLines" class="talk-lines" aria-live="polite"></div>
+    <p id="talkInterim" class="vinterim"></p>
+    <menu><button id="talkClose" type="button">Cerrar</button><button id="talkGo" type="button" class="primary" autofocus>▶ Empezar</button></menu>
   </dialog>
 
   <dialog id="testRec">
@@ -310,6 +321,7 @@
   <script src="voice.js"></script>
   <script src="echo.js"></script>
   <script src="continuous.js"></script>
+  <script src="talk.js"></script>
   <script src="kb.js"></script>
   <script src="trainer.js"></script>
   <script src="menu.js"></script>

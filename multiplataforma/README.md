@@ -117,3 +117,8 @@ Ninguna se borró: están en el historial de Git (`git checkout <versión>` para
 | `6a9a253` | + cortes en pausas reales, sin palabras repetidas, se acomoda a los audífonos |
 | `677f739` | + comparación con Deepgram |
 | `567371b` | + Deepgram en el micrófono, con botón |
+
+## Conversar con mi asistente
+
+Botón **💬 Conversar con mi asistente** (inicio o menú ⋯). Habla con tu voz clonada, sabe lo que está en «Lo que sé» y en tu perfil, recuerda la charla y muestra ánimo: risas, suspiros, fastidio. Si lo interrumpes, se calla.
+Usa Claude para pensar y Eleven v4 Turbo para la voz; si tu plan no la incluye, sigue con la voz normal, sin risas. Es una IA y lo dice si se lo preguntan en serio: avisa a las personas si va a hablar con ellas.

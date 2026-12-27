@@ -743,6 +743,24 @@ app.whenReady().then(() => {
   ipcMain.handle('kb:command', (_e, command) => ai.jarvisCommand(cfg, command, kbActiveNotes(false), (cfg.kbContexts || []).map(c => c.name)));
   ipcMain.handle('kb:ask', (_e, question, context) => ai.jarvisAsk(cfg, question, kbActiveNotes(false), context));
   ipcMain.handle('kb:learn', (_e, lines) => (cfg.meetingMode ? [] : ai.learnFromConversation(cfg, lines, kbActiveNotes(false))));
+  // ── «Conversar»: el asistente con tu voz ──
+  let agent = null;
+  const agentStop = () => { if (agent) { agent.close(); agent = null; } engine.stop('charla'); };
+  ipcMain.handle('agent:start', async e => {
+    agentStop();
+    if (!cfg.anthropicKey || !cfg.elevenKey) return { ok: false, error: 'Faltan las claves de Anthropic y ElevenLabs (⚙ Ajustes).' };
+    const sender = e.sender, send = (ch, d) => { if (!sender.isDestroyed()) sender.send(ch, d); };
+    try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); await ensureClonedVoice(); } catch (err) { return { ok: false, error: err.message }; }
+    if (!cfg.elevenVoiceId) return { ok: false, error: 'Todavía no hay una voz clonada (⚙ Ajustes → Clonar mi voz).' };
+    net.warm(cfg);
+    agent = new (require('./agent').Agent)(() => ({ cfg, notes: kbActiveNotes(false), name: (cfg.kbMyName || 'Javier').trim() || 'Javier' }), send, t => logLine('CHARLA ' + t));
+    return engine.start('charla', MODELS_DIR, { guessEnd: true, passNonSpeech: true }, m => send('agent:stt', m), err => logLine('CHARLA motor: ' + err));
+  });
+  ipcMain.on('agent:audioIn', (_e, buf) => engine.audio('charla', buf));
+  ipcMain.handle('agent:say', (_e, id, text, cue) => (agent ? agent.respond(id, text, cue) : { error: 'La conversación ya terminó.' }));
+  ipcMain.on('agent:cancel', () => { if (agent) agent.cancel(); });
+  ipcMain.on('agent:remember', (_e, user, reply) => { if (agent) agent.remember(user, reply); });
+  ipcMain.on('agent:stop', agentStop);
   ipcMain.handle('ai:prepare', async () => {
     const prep = await ai.prepare(cfg);
     cfg = { ...cfg, prep };

@@ -68,6 +68,13 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceEnd: () => ipcRenderer.send('voice:end'),
   usage: () => ipcRenderer.invoke('usage:get'),
   meetingCheck: () => ipcRenderer.invoke('meeting:check'),
+  agentStart: () => ipcRenderer.invoke('agent:start'),
+  agentAudio: buf => ipcRenderer.send('agent:audioIn', buf),
+  agentSay: (id, text, cue) => ipcRenderer.invoke('agent:say', id, text, cue),
+  agentCancel: () => ipcRenderer.send('agent:cancel'),
+  agentRemember: (user, reply) => ipcRenderer.send('agent:remember', user, reply),
+  agentStop: () => ipcRenderer.send('agent:stop'),
+  onAgent: cb => { for (const ch of ['agent:stt', 'agent:audio', 'agent:text', 'agent:plain', 'agent:end']) ipcRenderer.on(ch, (_e, d) => cb(ch, d)); },
   daily: spanish => ipcRenderer.invoke('ai:daily', spanish),
   onStt: (onMessage, onError) => {
     ipcRenderer.on('stt:message', (_e, m) => onMessage(m));

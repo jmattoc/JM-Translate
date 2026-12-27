@@ -503,4 +503,4 @@ function looksEnglish(text) {
   return w.length >= 2 && en >= 1 && en > es * 2;
 }
 
-module.exports = { looksEnglish, buildJarvisCommandRequest, jarvisCommand, jarvisAsk, buildLearnRequest, learnFromConversation, buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };
+module.exports = { streamClaude, looksEnglish, buildJarvisCommandRequest, jarvisCommand, jarvisAsk, buildLearnRequest, learnFromConversation, buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };
