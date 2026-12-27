@@ -1,5 +1,7 @@
-// Deepgram para el micrófono. Por ahora: la prueba que lo compara con el motor de la computadora, usando las grabaciones de prueba.
+// Deepgram para el micrófono (salida en español) y la prueba que lo compara con el motor de la computadora.
+// El motor de la computadora sigue decidiendo dónde empieza y termina cada frase; Deepgram solo pone las palabras. Si falla o tarda, queda el texto de la computadora.
 const BASE = process.env.JMC_DEEPGRAM_URL || 'wss://api.deepgram.com', REST = process.env.JMC_DEEPGRAM_REST || 'https://api.deepgram.com';
+const { looksEnglish } = require('./ai');
 const RATE = 16000, STEP = 1280; // 80 ms por envío
 // mip_opt_out: el audio no se usa para entrenar sus modelos.
 const URLS = {
@@ -47,4 +49,78 @@ async function balance(key) {
     return (await get(`/v1/projects/${id}/balances`)).balances.reduce((n, b) => n + Number(b.amount || 0), 0);
   } catch { return null; }
 }
-module.exports = { streamFile, balance, URLS };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+class MicStream {
+  constructor(key, log = () => {}) {
+    this.key = key; this.log = log;
+    this.total = 0;      // muestras recibidas desde que empezó la voz (la misma cuenta que lleva local-stt.js)
+    this.words = [];     // palabras seguras { w, a, b } en muestras
+    this.interim = []; this.covered = 0; this.used = 0;
+    this.pending = []; this.pendingLen = 0; this.tries = 0; this.closed = false; this.bad = 0;
+    this.chain = Promise.resolve();
+    this.alive = setInterval(() => { if (this.open && Date.now() - this.sentAt > 4000) this.ws.send('{"type":"KeepAlive"}'); }, 2000);
+    this.connect();
+  }
+  get open() { return !!this.ws && this.ws.readyState === 1; }
+  connect() {
+    if (this.closed) return;
+    const ws = this.ws = new WebSocket(URLS['nova-3']().replace('smart_format=true', 'smart_format=false'), ['token', this.key]);
+    this.base = this.total - this.pendingLen; this.sentAt = Date.now();
+    ws.onopen = () => { this.log(this.tries ? 'Deepgram reconectado' : 'Deepgram conectado al micrófono'); this.tries = 0; for (const b of this.pending) ws.send(b); this.pending = []; this.pendingLen = 0; this.sentAt = Date.now(); };
+    ws.onmessage = e => { try { this.message(JSON.parse(e.data)); } catch { /* no es JSON */ } };
+    ws.onerror = () => {};
+    ws.onclose = e => {
+      if (this.closed || this.ws !== ws) return;
+      this.interim = [];
+      if (this.tries++ === 0) this.log(`Deepgram se cortó (${e.code}${e.reason ? ' ' + e.reason : ''}): sigue el motor de la computadora`);
+      setTimeout(() => this.connect(), Math.min(15000, 500 * 2 ** Math.min(5, this.tries)));
+    };
+  }
+  audio(buf) {
+    const b = buf instanceof ArrayBuffer ? buf : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), n = b.byteLength / 2;
+    this.total += n;
+    if (this.open) { this.ws.send(b); this.sentAt = Date.now(); return; }
+    this.pending.push(b); this.pendingLen += n;
+    while (this.pendingLen > RATE * 5) { const x = this.pending.shift().byteLength / 2; this.pendingLen -= x; if (this.ws && this.ws.readyState === 0) this.base += x; }
+  }
+  message(m) {
+    if (m.type !== 'Results' || !m.channel) return;
+    const list = (m.channel.alternatives[0].words || []).map(w => ({ w: w.punctuated_word || w.word, a: this.base + w.start * RATE, b: this.base + w.end * RATE }));
+    this.covered = Math.max(this.covered, this.base + (m.start + m.duration) * RATE);
+    if (m.is_final) { this.words.push(...list); this.interim = []; if (this.words.length > 400) this.words.splice(0, 200); } else this.interim = list;
+    if (m.from_finalize) this.flushed = this.covered;
+  }
+  /** Texto de Deepgram entre dos puntos del audio. Incluye lo que oyó justo antes y el detector local dejó afuera. */
+  between([from, to]) {
+    const start = Math.max(this.used, from - RATE * 1.5), mid = x => (x.a + x.b) / 2;
+    const got = [...this.words, ...this.interim].filter(x => mid(x) >= start && mid(x) < to + RATE * 0.12);
+    if (got.length) this.lastMid = mid(got[got.length - 1]);
+    return got.map(x => x.w).join(' ').trim();
+  }
+  /** Mensaje del motor local → el mismo, con las palabras de Deepgram. Siempre en orden. */
+  handle(m, send) {
+    this.chain = this.chain.then(async () => {
+      if (m.type !== 'Results' || !m.at) return send(m);
+      const alt = m.channel.alternatives[0], mine = alt.transcript, end = m.at[1];
+      let ok = this.open;
+      if (ok && (m.is_final || m.guess)) {
+        const t0 = Date.now(), limit = m.guess ? 350 : 500, need = m.cut ? end : end - RATE * 0.12;
+        if (!m.cut && !(this.flushed >= need)) this.ws.send('{"type":"Finalize"}');
+        while (Date.now() - t0 < limit && !((m.cut ? this.covered : this.flushed || 0) >= need)) await wait(10);
+        ok = (m.cut ? this.covered : this.flushed || 0) >= need; this.took = Date.now() - t0;
+      }
+      let text = ok ? this.between(m.at) : '';
+      // Seguro: si trae bastantes menos palabras que el motor de la computadora, se perdió algo en el camino y se usa el de la computadora.
+      const count = t => t.split(/\s+/).filter(Boolean).length;
+      if (text && m.is_final && count(text) < count(mine) * 0.75 && !looksEnglish(mine)) { this.log(`Deepgram trajo menos palabras [${text}]`); text = ''; }
+      // Hasta la última palabra que salió: si una llega tarde, va en la frase siguiente en vez de perderse.
+      if (m.is_final) this.used = text ? this.lastMid + 1 : end - RATE * 0.1;
+      if (text) alt.transcript = text;
+else if (ok && m.is_final && !text && /^(yeah|yes|okay|ok|uh|um|mm|hmm|so|oh|you|thank you|bye|what|the)[.,!? ]*$/i.test(mine)) { this.log(`Deepgram no oyó palabras, no sale [${mine}]`); return; }
+      if (m.is_final) this.log(`MOTOR ${text ? 'Deepgram' : 'computadora'} (${this.took || 0} ms) [${alt.transcript}]${text ? ` | computadora [${mine}]` : ''}`);
+      if (m.pcm || !m.guess) send(m);
+    }).catch(err => { this.log('Deepgram: ' + err.message); send(m); });
+  }
+  close() { this.closed = true; clearInterval(this.alive); try { this.ws.close(); } catch { /* ya cerró */ } }
+}
+module.exports = { MicStream, streamFile, balance, URLS };

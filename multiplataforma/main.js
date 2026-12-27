@@ -25,6 +25,8 @@ const DEFAULTS = {
   hideFromCapture: true,
   alwaysOnTop: true,
   copilot: true,
+  micEngine: 'local',        // motor de tu micrófono en español: 'local' | 'deepgram'
+  dgMigrated: false,         // quien ya tenía la clave de Deepgram empieza probándolo
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
   esLive: false,             // experimental: en español, por pedazos mientras hablan. Apagado: con trozos tan cortos salía con acento raro
@@ -84,6 +86,7 @@ let lastCaptureProblem = '';
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
   if (!cfg.micMigrated) { cfg.micMigrated = true; cfg.voiceAutoMic = false; }
+  if (!cfg.dgMigrated) { cfg.dgMigrated = true; if (cfg.deepgramKey) cfg.micEngine = 'deepgram'; }
   if (!cfg.liveMigrated) { cfg.liveMigrated = true; cfg.esLive = false; }
   // Si no pegaste un perfil en Ajustes, se usa perfil.txt junto a la app (fuera de Git).
   if (!cfg.profile || !cfg.profile.trim()) {
@@ -340,7 +343,14 @@ app.whenReady().then(() => {
 
   // ── «Mi voz en inglés»: tu micrófono, con el mismo motor ──
   let warmTimer = null;
-  const killVoice = () => engine.stop('yo');
+  // Deepgram en el micrófono: solo con salida en español y hablando cualquiera.
+  let mic = null;
+  const micWanted = () => cfg.micEngine === 'deepgram' && !!cfg.deepgramKey && cfg.voiceLang === 'es' && !(cfg.onlyMyVoice && cfg.voicePrint) && cfg.voiceContinuous !== false;
+  function micStream() {
+    if (mic) { mic.close(); mic = null; }
+    if (micWanted()) mic = new (require('./deepgram').MicStream)(cfg.deepgramKey, t => logLine('MIVOZ ' + t));
+  }
+  const killVoice = () => { if (mic) { mic.close(); mic = null; } return engine.stop('yo'); };
   ipcMain.handle('voice:start', async e => {
     ensureClonedVoice();
     net.warm(cfg); // abre las conexiones mientras carga el motor de voz
@@ -350,7 +360,8 @@ app.whenReady().then(() => {
     try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); } catch (err) { return { ok: false, error: 'No pude descargar el motor de voz: ' + err.message }; }
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
     const opts = cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, guessEnd: cfg.voiceLang === 'es', passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts();
-    return engine.start('yo', MODELS_DIR, opts, m => send('voice:message', m), err => { logLine('MIVOZ motor: ' + err); send('voice:error', err); });
+    micStream();
+    return engine.start('yo', MODELS_DIR, opts, m => { if (mic) mic.handle(m, x => send('voice:message', x)); else send('voice:message', m); }, err => { logLine('MIVOZ motor: ' + err); send('voice:error', err); });
   });
   // El reconocedor de tu voz (~26 MB) se baja solo la primera vez, sin depender del lanzador.
   let spkDownload = null;
@@ -409,7 +420,7 @@ app.whenReady().then(() => {
     w.on('exit', () => resolve({ ok: false, error: 'el motor se cerró' }));
     w.postMessage({ type: 'enroll', id: 1, buf, modelsDir: MODELS_DIR });
   });
-  ipcMain.on('voice:audio', (_e, buf) => engine.audio('yo', buf));
+  ipcMain.on('voice:audio', (_e, buf) => { if (mic) mic.audio(buf); engine.audio('yo', buf); });
   ipcMain.on('voice:stop', killVoice);
   ipcMain.on('voice:live', (_e, on) => engine.setVoice('yo', { ...myVoiceOpts(), live: !!on }));
   ipcMain.on('voice:end', () => engine.end('yo'));

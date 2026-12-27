@@ -189,6 +189,7 @@ class LocalStt {
     const end = Math.min(this.fed, seg.start + seg.samples.length + Math.round(RATE * 0.06));
     const from = Math.max(this.lastEnd, seg.start - Math.round(RATE * 0.35), this.histAt);
     this.lastEnd = seg.start + seg.samples.length;
+    this.segAt = [from, end];
     if (end - from < RATE * 0.12) return new Float32Array(0);
     const out = new Float32Array(end - from);
     let at = this.histAt;
@@ -210,6 +211,7 @@ class LocalStt {
     const cut = at * W + W / 2, rest = all.slice(cut);
     this.lastEnd = this.fed - rest.length; // cuando el detector cierre, solo queda lo que sigue
     this.guessed = false; this.quiet = 0; this.cutting = true;
+    this.segAt = [this.fed - all.length, this.lastEnd];
     this.emitSegment(all.slice(0, cut), false, false, null);
     this.cutting = false;
     this.speech = [rest]; this.speechLen = rest.length; this.sinceInterim = 0; this.interimCount = 0;
@@ -303,6 +305,7 @@ class LocalStt {
         if (who) Object.assign(m, who);
         m.prosody = prosody(samples, text);
         if (this.guessEnd) m.pcm = toPcm(samples); // para reconocer el eco antes de decir una parte
+        if (this.guessEnd) m.at = [this.fed - this.speechLen, this.fed]; // dónde está en el audio: así otro motor puede poner su texto
         this.onMessage(m);
       }
     }
@@ -403,7 +406,7 @@ class LocalStt {
     if (!text) return;
     if (!this.phraseWho && samples.length >= RATE) this.phraseWho = this.isMe(samples, false);
     if (this.phraseWho && !this.phraseWho.me) return;
-    const m = msg(text, false); m.guess = true; m.pcm = toPcm(samples); m.prosody = prosody(samples, text);
+    const m = msg(text, false); m.guess = true; m.pcm = toPcm(samples); m.prosody = prosody(samples, text); m.at = [this.fed - this.speechLen, this.fed];
     this.onMessage(m);
   }
 
@@ -468,7 +471,7 @@ class LocalStt {
           if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
           else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
           const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true; m.guessOk = guessOk; if (live) m.live = L.id; m.pcm = toPcm(seg.samples);
-          if (!who || who.me) { this.spoke = true; this.onMessage(m); }
+          if (this.guessEnd) m.at = this.segAt; if (!who || who.me) { this.spoke = true; this.onMessage(m); }
         }
         if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
         if (clip && clip.length <= RATE * 5) {
@@ -501,7 +504,7 @@ class LocalStt {
       this.spoke = true;
       this.lastSpeechAt = Date.now();
       const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.guessOk = guessOk; if (live) m.live = L.id;
-      m.pcm = toPcm(seg.samples); if (this.cutting) m.cut = true;
+      m.pcm = toPcm(seg.samples); if (this.cutting) m.cut = true; if (this.guessEnd) m.at = this.segAt;
       this.onMessage(m);
     }
   }

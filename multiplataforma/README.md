@@ -115,3 +115,4 @@ Ninguna se borró: están en el historial de Git (`git checkout <versión>` para
 | `10300f0` | + reconocedor fijo en español, frases unidas |
 | `d3143ac` | + prueba de voz, aviso de audífonos, menos retraso |
 | `6a9a253` | + cortes en pausas reales, sin palabras repetidas, se acomoda a los audífonos |
+| `677f739` | + comparación con Deepgram |

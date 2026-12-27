@@ -89,3 +89,29 @@ test('Español en vivo: los pedazos cubren toda la voz, sin huecos ni repetidos'
   assert.ok(joined.every((v, i) => Math.abs(v - Math.round(wave[i] * 32767)) <= 1), 'mismo audio, en orden');
   assert.deepStrictEqual([out[0].first, out[1].first, out.at(-1).pause], [true, false, true]);
 });
+
+test('Deepgram en el micrófono: pone sus palabras, en orden; si falla o trae de menos, queda el texto de la computadora', async () => {
+  const Real = globalThis.WebSocket, socks = [];
+  globalThis.WebSocket = class { constructor() { this.readyState = 1; this.sent = []; socks.push(this); setTimeout(() => this.onopen && this.onopen(), 0); } send(x) { this.sent.push(x); } close() {} };
+  try {
+    const { MicStream } = require('../deepgram');
+    const d = new MicStream('k'), out = [], msg = (t, a, b) => ({ type: 'Results', is_final: true, at: [a * 16000, b * 16000], pcm: 1, channel: { alternatives: [{ transcript: t }] } });
+    await new Promise(r => setTimeout(r, 5));
+    d.audio(new Int16Array(16000 * 6).buffer);
+    const words = l => l.map(([w, s, e]) => ({ word: w, punctuated_word: w, start: s, end: e }));
+    const reply = (from_finalize, start, duration, l) => socks[0].onmessage({ data: JSON.stringify({ type: 'Results', is_final: true, from_finalize, start, duration, channel: { alternatives: [{ words: words(l) }] } }) });
+    d.handle(msg('ola como estas', 0, 2), m => out.push(m.channel.alternatives[0].transcript));
+    d.handle({ type: 'UtteranceEnd' }, m => out.push(m.type));
+    setTimeout(() => reply(true, 0, 2, [['Hola,', 0.2, 0.6], ['¿cómo', 0.7, 1], ['estás?', 1, 1.5]]), 30);
+    await d.chain;
+    assert.deepStrictEqual(out, ['Hola, ¿cómo estás?', 'UtteranceEnd']);
+    d.handle(msg('mañana vamos todos al parque', 2.2, 4), m => out.push(m.channel.alternatives[0].transcript));
+    setTimeout(() => reply(true, 2, 2, [['mañana', 2.3, 2.8]]), 30);
+    await d.chain;
+    assert.strictEqual(out[2], 'mañana vamos todos al parque');
+    socks[0].readyState = 3;
+    d.handle(msg('sin internet también sale', 4.2, 6), m => out.push(m.channel.alternatives[0].transcript));
+    await d.chain; d.close();
+    assert.strictEqual(out[3], 'sin internet también sale');
+  } finally { globalThis.WebSocket = Real; }
+});
