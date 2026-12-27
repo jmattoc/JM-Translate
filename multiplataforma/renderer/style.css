@@ -151,3 +151,11 @@ dialog input, dialog textarea { width: 100%; box-sizing: border-box; background:
 .kb-list li small { opacity: .65; white-space: nowrap; }
 .kb-list li button { border: 0; background: none; cursor: pointer; }
 .kb-scope { display: flex; align-items: center; gap: 6px; }
+.kb-tip { font-size: 12px; background: rgba(31,111,235,.12); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; line-height: 1.45; }
+.kb-learned span { font-style: italic; opacity: .85; }
+.kb-ctx { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.kb-ctx label { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.kb-ctx select { min-width: 160px; }
+.kb-ctx button { border: 0; background: none; cursor: pointer; }
+.kb-ctx #kbNewCtx button { border: 1px solid rgba(127,127,127,.4); border-radius: 6px; padding: 3px 8px; }
+.kb-ctx-note { margin-top: 0; }

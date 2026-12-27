@@ -9,6 +9,14 @@ function kbUntil(scope, now = new Date()) {
   return null;
 }
 function kbActive(notes, now = Date.now()) { return (notes || []).filter(n => !n.until || n.until > now); }
+/** Notas que valen ahora: las del cliente activo + las de «General» (mismo orden que usa el proceso principal). */
+function kbVisible(notes, ctx = 'general', now = Date.now()) { return kbActive(notes, now).filter(n => [ctx || 'general', 'general'].includes(n.ctx || 'general')); }
+/** Busca un contexto por nombre, sin importar mayúsculas ni tildes («calidda» = «Cálidda»). */
+function kbFindCtx(contexts, name) {
+  const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const k = norm(name);
+  return (contexts || []).find(c => norm(c.name) === k) || (k.length >= 3 ? (contexts || []).find(c => norm(c.name).includes(k) || k.includes(norm(c.name))) : null) || null;
+}
 function kbUntilLabel(n) {
   if (!n.until) return 'siempre';
   const d = new Date(n.until), today = new Date();
@@ -16,36 +24,71 @@ function kbUntilLabel(n) {
   return 'hasta el ' + d.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' });
 }
 
+/**
+ * «Oye Jarvis …»: separa lo que va antes (se traduce normal) de la orden para Jarvis (no se traduce).
+ * El reconocedor puede escribir «Jarvis», «Yarvis», «Jarbis», «Oye J.M.», «oye jota eme».
+ */
+const KB_WAKE = /(?:^|[\s,.¡!¿?])(?:(?:oye|hey|ok|okay|hola)[\s,]+)?(?:[jy][aá]r[bv][ií]s|jarvi)\b[\s,.:;!¡]*|(?:^|[\s,.])(?:oye|hey)[\s,]+(?:j\.?\s?m\.?|jota\s?eme|jotaeme)\b[\s,.:;!¡]*/i;
+function kbSplitWake(text) {
+  const t = String(text || '');
+  const m = KB_WAKE.exec(t);
+  if (!m) return null;
+  return { before: t.slice(0, m.index).trim(), command: t.slice(m.index + m[0].length).trim() };
+}
+
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const kb = { busy: false, lastAnswer: '', lastAt: 0 };
+  const kb = { busy: false, lastAnswer: '', lastAt: 0, cmd: null, heard: [], learnedUpTo: 0, learning: false };
   const el = id => document.getElementById(id);
 
+  const ctxId = () => cfg.kbCtx || 'general';
+  const ctxList = () => (cfg.kbContexts && cfg.kbContexts.length ? cfg.kbContexts : [{ id: 'general', name: 'General' }]);
+  const ctxName = () => (ctxList().find(c => c.id === ctxId()) || { name: 'General' }).name;
   function kbRender() {
-    const notes = kbActive(cfg.kbNotes);
+    const notes = kbVisible(cfg.kbNotes, ctxId());
+    const sel = el('kbCtx'); sel.textContent = '';
+    ctxList().forEach(c => { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; sel.append(o); });
+    const nw = document.createElement('option'); nw.value = '__new'; nw.textContent = '＋ Nuevo cliente…'; sel.append(nw);
+    sel.value = ctxId();
+    el('kbCtxDel').classList.toggle('hidden', ctxId() === 'general');
     const ul = el('kbList'); ul.textContent = '';
     if (!notes.length) { const li = document.createElement('li'); li.className = 'note'; li.textContent = 'Todavía no hay nada. Escribe arriba lo que la IA debe saber.'; ul.append(li); }
     notes.slice().reverse().forEach(n => {
       const li = document.createElement('li');
       const t = document.createElement('span'); t.textContent = n.text;
-      const w = document.createElement('small'); w.textContent = ' · ' + kbUntilLabel(n);
+      const w = document.createElement('small'); w.textContent = ' · ' + kbUntilLabel(n) + ((n.ctx || 'general') === 'general' && ctxId() !== 'general' ? ' · general' : '');
       const del = document.createElement('button'); del.type = 'button'; del.textContent = '🗑'; del.title = 'Borrar esta nota';
       del.onclick = () => kbSave({ kbNotes: (cfg.kbNotes || []).filter(x => x.id !== n.id) });
-      li.append(t, w, del); ul.append(li);
+      if (n.source === 'voice') t.textContent = '🎙 ' + n.text;
+      if (n.source === 'meeting' && !n.confirmed) {
+        li.classList.add('kb-learned');
+        t.textContent = '🎧 ' + n.text;
+        t.title = 'Aprendido de una conversación. Confírmalo para que «Responder por mí» también lo use.';
+        const ok = document.createElement('button'); ok.type = 'button'; ok.textContent = '✓'; ok.title = 'Está bien: confirmar';
+        ok.onclick = () => kbSave({ kbNotes: (cfg.kbNotes || []).map(x => (x.id === n.id ? { ...x, confirmed: true } : x)) });
+        li.append(t, w, ok, del);
+      } else li.append(t, w, del);
+      ul.append(li);
     });
     el('kbSuggest').checked = cfg.kbSuggest !== false;
     el('kbAutoAnswer').checked = !!cfg.kbAutoAnswer;
+    el('kbLearn').checked = !!cfg.kbLearn;
+    el('kbWeb').checked = cfg.kbWeb !== false;
+    const pending = notes.filter(n => n.source === 'meeting' && !n.confirmed).length;
+    el('kbPending').textContent = pending ? `🎧 ${pending} aprendido${pending > 1 ? 's' : ''} por revisar: toca ✓ si está bien o 🗑 si no.` : '';
     const on = !!cfg.kbAutoAnswer;
     el('kbBadge').classList.toggle('hidden', !on);
     el('kbBtn').classList.toggle('on', on);
-    el('kbBtn').textContent = '🧠' + (notes.length ? ' ' + notes.length : '');
+    el('kbBtn').textContent = '🧠 ' + (ctxId() === 'general' ? '' : ctxName() + ' ') + (notes.length || '');
+    el('kbBtn').title = `🧠 Lo que sé · contexto: ${ctxName()} (${notes.length} nota${notes.length === 1 ? '' : 's'}). Toca para ver, agregar o cambiar de cliente`;
   }
+  const kbId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   async function kbSave(patch) { cfg = await window.jmc.setConfig(patch); kbRender(); }
 
   function kbAdd() {
     const text = el('kbText').value.trim();
     if (!text) { el('kbText').focus(); return; }
     const notes = kbActive(cfg.kbNotes); // de paso se limpian las vencidas
-    notes.push({ id: Date.now().toString(36), text, at: Date.now(), until: kbUntil(el('kbScope').value) });
+    notes.push({ id: kbId(), text, at: Date.now(), until: kbUntil(el('kbScope').value), source: 'typed', ctx: ctxId() });
     el('kbText').value = '';
     kbSave({ kbNotes: notes });
     window.jmc.log('BASE nota agregada (' + el('kbScope').value + ')');
@@ -53,19 +96,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   /** El otro terminó de hablar: ¿tus notas lo responden? */
   window.kbOnQuestion = async (question, context) => {
-    const notes = kbActive(cfg.kbNotes);
+    const notes = kbVisible(cfg.kbNotes, ctxId());
     if (!notes.length || (!cfg.kbSuggest && !cfg.kbAutoAnswer) || kb.busy) return false;
     if (String(question || '').split(/\s+/).filter(Boolean).length < 3) return false;
     kb.busy = true;
     const askedAt = Date.now();
     try {
-      const r = await window.jmc.kbAnswer(question, context);
+      const speakMode = cfg.kbAutoAnswer && typeof voice !== 'undefined' && voice.on;
+      // Para hablar con tu voz solo usa lo que tú escribiste o confirmaste; para mostrar en pantalla, todo.
+      let r = await window.jmc.kbAnswer(question, context, speakMode);
+      let strictHit = speakMode && r.found;
+      if (!r.found && speakMode && cfg.kbSuggest !== false && notes.some(n => n.source === 'meeting' && !n.confirmed)) { r = await window.jmc.kbAnswer(question, context, false); strictHit = false; }
       window.jmc.log(`BASE [${question}] => ${r.found ? r.answer : '(no está en tus notas)'} (${r.ms} ms${r.why ? ', ' + r.why : ''})`);
       if (!r.found) return false;
       const box = el('copilotBox');
       box.classList.remove('hidden');
       const voiceOn = typeof voice !== 'undefined' && voice.on;
-      const willSpeak = cfg.kbAutoAnswer && voiceOn;
+      const willSpeak = cfg.kbAutoAnswer && voiceOn && strictHit;
       el('copilotHint').textContent = willSpeak ? '🧠🗣 Respondí por ti con lo que sé' : '🧠 Con lo que sé puedes responder' + (cfg.kbAutoAnswer && !voiceOn ? ' (prende «Mi voz» para que responda por ti)' : '');
       showAnswer({ es: r.answer, keys: r.why });
       if (!willSpeak) return true;
@@ -85,6 +132,96 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } finally { kb.busy = false; }
   };
 
+  // ── Jarvis por voz ──
+  function kbShow(hint, text) {
+    el('copilotBox').classList.remove('hidden');
+    el('copilotHint').textContent = hint;
+    showAnswer({ es: text || '' });
+  }
+  /** Lo que acabas de decir: si empieza (o sigue) una orden para Jarvis, se la queda y devuelve solo lo que sí se traduce. */
+  window.kbIntercept = text => {
+    if (kb.cmd && Date.now() - kb.cmd.last < 1800) { // sigues dictando la orden
+      kb.cmd.parts.push(text); kb.cmd.last = Date.now();
+      clearTimeout(kb.cmd.timer); kb.cmd.timer = setTimeout(kbRunCommand, 1600);
+      return '';
+    }
+    const w = kbSplitWake(text);
+    if (!w) return text;
+    kb.cmd = { parts: w.command ? [w.command] : [], last: Date.now(), timer: null };
+    kb.cmd.timer = setTimeout(kbRunCommand, w.command ? 1600 : 3000);
+    kbShow('🧠 Jarvis te escucha… (esto no se traduce)', w.command);
+    window.jmc.log('JARVIS escuchando');
+    return w.before;
+  };
+  async function kbRunCommand() {
+    const c = kb.cmd; kb.cmd = null;
+    const command = c ? c.parts.join(' ').trim() : '';
+    if (!command) { kbShow('🧠 Jarvis: no te escuché la orden', ''); return; }
+    window.jmc.log('JARVIS orden: ' + command);
+    kbShow('🧠 Jarvis pensando…', command);
+    try {
+      const notes = kbVisible(cfg.kbNotes, ctxId());
+      const r = await window.jmc.kbCommand(command);
+      if (r.action === 'add' && r.note) {
+        const scope = ['today', 'week', 'always'].includes(r.scope) ? r.scope : 'always';
+        await kbSave({ kbNotes: [...kbActive(cfg.kbNotes), { id: kbId(), text: r.note, at: Date.now(), until: kbUntil(scope), source: 'voice', ctx: ctxId() }] });
+        kbShow('🧠 Anotado en ' + ctxName() + ' (' + { today: 'solo hoy', week: 'esta semana', always: 'siempre' }[scope] + ')', r.note);
+        if (typeof playDoneTone === 'function') playDoneTone();
+        window.jmc.log('JARVIS anotó: ' + r.note);
+      } else if (r.action === 'remove' && notes[r.index]) {
+        const gone = notes[r.index];
+        await kbSave({ kbNotes: (cfg.kbNotes || []).filter(x => x.id !== gone.id) });
+        kbShow('🧠 Borrado', gone.text);
+        window.jmc.log('JARVIS borró: ' + gone.text);
+      } else if (r.action === 'context' && r.name) {
+        let c = kbFindCtx(ctxList(), r.name);
+        if (!c) { c = { id: kbId(), name: String(r.name).trim().replace(/^./, x => x.toUpperCase()) }; await kbSave({ kbContexts: [...ctxList(), c] }); }
+        await kbSave({ kbCtx: c.id });
+        kbShow('🧠 Ahora estás en: ' + c.name, `${kbVisible(cfg.kbNotes, c.id).length} notas de ${c.name} y General`);
+        if (typeof playDoneTone === 'function') playDoneTone();
+        window.jmc.log('JARVIS contexto: ' + c.name);
+      } else if (r.action === 'ask' || r.action === 'none') {
+        const q = r.question || command;
+        kbShow(cfg.kbWeb !== false ? '🧠 Jarvis buscando…' : '🧠 Jarvis pensando…', q);
+        const a = await window.jmc.kbAsk(q, (typeof state !== 'undefined' ? state.context.slice(-6) : []));
+        kbShow('🧠 Jarvis' + (a.web ? ' · 🌐 buscó en internet' : '') + ` · ${(a.ms / 1000).toFixed(1)} s`, a.answer + (a.sources && a.sources.length ? '\n' + a.sources.join('\n') : ''));
+        window.jmc.log(`JARVIS respondió (${a.ms} ms${a.web ? ', internet' : ''}): ${a.answer}`);
+        if (window.sayEs && a.answer) window.sayEs(a.answer, true); // solo en tus audífonos, nunca a la reunión
+      }
+    } catch (err) {
+      kbShow('🧠 Jarvis no pudo: ' + err.message, command);
+      window.jmc.log('JARVIS error ' + err.message);
+    }
+  }
+
+  // ── Aprender de tus conversaciones ──
+  window.kbHear = (who, text) => {
+    if (!text || !String(text).trim()) return;
+    kb.heard.push({ who, text: String(text).trim(), t: Date.now() });
+    if (kb.heard.length > 120) { const cut = kb.heard.length - 120; kb.heard.splice(0, cut); kb.learnedUpTo = Math.max(0, kb.learnedUpTo - cut); }
+  };
+  async function kbLearnTick(force) {
+    if (!cfg.kbLearn || cfg.meetingMode || kb.learning) return;
+    const fresh = kb.heard.length - kb.learnedUpTo;
+    const idle = kb.heard.length && Date.now() - kb.heard[kb.heard.length - 1].t > 90000; // la charla se calmó
+    if (fresh < (force || idle ? 3 : 12)) return;
+    kb.learning = true;
+    const upTo = kb.heard.length;
+    const lines = kb.heard.slice(Math.max(0, kb.learnedUpTo - 6), upTo); // un poco de contexto de antes
+    try {
+      const facts = await window.jmc.kbLearn(lines);
+      kb.learnedUpTo = upTo;
+      if (facts && facts.length) {
+        const notes = kbActive(cfg.kbNotes);
+        const known = new Set(notes.map(n => n.text.toLowerCase()));
+        const add = facts.filter(f => !known.has(f.text.toLowerCase())).map(f => ({ id: kbId(), text: f.text.trim(), at: Date.now(), until: kbUntil(['today', 'week', 'always'].includes(f.scope) ? f.scope : 'week'), source: 'meeting', confirmed: false, ctx: ctxId() }));
+        if (add.length) { await kbSave({ kbNotes: [...notes, ...add] }); window.jmc.log('JARVIS aprendió: ' + add.map(a => a.text).join(' | ')); }
+      }
+    } catch (err) { window.jmc.log('JARVIS aprender error ' + err.message); }
+    finally { kb.learning = false; }
+  }
+  setInterval(() => kbLearnTick(false), 30000);
+
   window.addEventListener('DOMContentLoaded', async () => {
     if (!el('kb')) return;
     cfg = Object.keys(cfg || {}).length ? cfg : await window.jmc.getConfig();
@@ -96,9 +233,30 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     el('kbText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); kbAdd(); } });
     el('kbSuggest').onchange = () => kbSave({ kbSuggest: el('kbSuggest').checked });
     el('kbAutoAnswer').onchange = () => kbSave({ kbAutoAnswer: el('kbAutoAnswer').checked });
+    el('kbLearn').onchange = () => kbSave({ kbLearn: el('kbLearn').checked });
+    el('kbCtx').onchange = () => {
+      if (el('kbCtx').value === '__new') { el('kbNewCtx').classList.remove('hidden'); el('kbNewName').value = ''; el('kbNewName').focus(); el('kbCtx').value = ctxId(); return; }
+      kbSave({ kbCtx: el('kbCtx').value });
+    };
+    const createCtx = () => {
+      const name = el('kbNewName').value.trim();
+      if (!name) return el('kbNewName').focus();
+      const found = kbFindCtx(ctxList(), name);
+      const c = found || { id: kbId(), name };
+      el('kbNewCtx').classList.add('hidden');
+      kbSave(found ? { kbCtx: c.id } : { kbContexts: [...ctxList(), c], kbCtx: c.id });
+    };
+    el('kbNewBtn').onclick = createCtx;
+    el('kbNewName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); createCtx(); } if (e.key === 'Escape') el('kbNewCtx').classList.add('hidden'); });
+    el('kbCtxDel').onclick = () => {
+      const id = ctxId(), n = (cfg.kbNotes || []).filter(x => x.ctx === id).length;
+      if (!window.confirm(`¿Borrar el cliente «${ctxName()}»${n ? ` y sus ${n} notas` : ''}?`)) return;
+      kbSave({ kbContexts: ctxList().filter(c => c.id !== id), kbNotes: (cfg.kbNotes || []).filter(x => x.ctx !== id), kbCtx: 'general' });
+    };
+    el('kbWeb').onchange = () => kbSave({ kbWeb: el('kbWeb').checked });
     el('kbCloseBtn').onclick = () => el('kb').close();
     setInterval(() => { if (!el('kb').open) kbRender(); }, 60000); // las notas «solo hoy» se van solas
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { kbUntil, kbActive, kbUntilLabel };
+if (typeof module !== 'undefined') module.exports = { kbUntil, kbActive, kbVisible, kbFindCtx, kbUntilLabel, kbSplitWake };

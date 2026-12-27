@@ -422,4 +422,75 @@ async function answerFromKb(cfg, question, context, notes) {
   return { found: !!r.found && !!answer, answer, why: r.why || '', ms: Date.now() - t0 };
 }
 
-module.exports = { buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };
+// ── Jarvis: órdenes por voz («Oye Jarvis, anota que…»), preguntas privadas y aprender de las reuniones ──
+const nowEs = now => now.toLocaleString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+function parseJson(text, fallback) {
+  const t = String(text || ''); const a = Math.min(...['{', '['].map(c => { const i = t.indexOf(c); return i < 0 ? Infinity : i; }));
+  const b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+  try { return JSON.parse(t.slice(a, b + 1)); } catch { return fallback; }
+}
+function buildJarvisCommandRequest(command, notes, model, now = new Date(), contexts = []) {
+  const ctxs = (contexts || []).join(', ') || 'General';
+  const list = (notes || []).map((n, i) => `${i}. ${n.text}`).join('\n') || '(none)';
+  const system = `You are Jarvis, Javier's private assistant. It is ${nowEs(now)}. Javier just said a command to you in Spanish (speech-to-text, may have small errors).
+His current notes:
+${list}
+
+Decide what he wants and reply ONLY with JSON:
+- Save something to remember: {"action":"add","note":"<the fact, clean, in Spanish, third person about Javier, with absolute dates (e.g. 'el lunes 29 de diciembre') instead of 'mañana'>","scope":"today|week|always"}
+  scope: "today" if it only matters today, "week" if it is about the next days, otherwise "always".
+- Delete a note: {"action":"remove","index":<number of the note>}
+- Switch client/context (current list: ${ctxs}): {"action":"context","name":"<client name as he said it>"}  (e.g. «cambia a Cálidda», «estoy con Contasis»)
+- A question for you (about his notes or anything else): {"action":"ask","question":"<the question>"}
+- Nothing clear: {"action":"none"}`;
+  return { model, max_tokens: 300, thinking: NO_THINK, system: [{ type: 'text', text: system }], messages: [{ role: 'user', content: command }] };
+}
+async function jarvisCommand(cfg, command, notes, contexts) {
+  const text = await callClaude(cfg.anthropicKey, buildJarvisCommandRequest(command, notes, cfg.model, new Date(), contexts), 12000, 2500);
+  return parseJson(text, { action: 'none' });
+}
+/** Pregunta privada: primero tus notas; si no alcanza, busca en internet. Responde corto en español. */
+async function jarvisAsk(cfg, question, notes, context) {
+  const t0 = Date.now();
+  const list = (notes || []).map(n => `- ${n.text}`).join('\n') || '(none)';
+  const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
+  const body = {
+    model: cfg.model, max_tokens: 700, thinking: NO_THINK,
+    system: [{ type: 'text', text: `You are Jarvis, Javier's private assistant during his calls. It is ${nowEs(new Date())}. Only Javier hears you.
+His notes:
+${list}
+${recent ? 'Recent conversation in the call:\n' + recent + '\n' : ''}
+Answer in Latin American Spanish, spoken style, 1–3 short sentences, straight to the point. Use his notes first. If they do not cover it and it needs current or external facts, use web search. If you are not sure, say so briefly.` }],
+    messages: [{ role: 'user', content: question }],
+    tools: cfg.kbWeb === false ? undefined : [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2 }],
+  };
+  const res = await fetchKeep(API_URL, { method: 'POST', headers: headers(cfg.anthropicKey), body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw await failure(res);
+  const data = await res.json();
+  const blocks = data.content || [];
+  const answer = blocks.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  const web = blocks.some(b => b.type === 'server_tool_use');
+  const sources = [];
+  for (const b of blocks) for (const c of (b.citations || [])) if (c.url && !sources.includes(c.url)) sources.push(c.url);
+  return { answer, web, sources: sources.slice(0, 3), ms: Date.now() - t0 };
+}
+/** Aprender de la conversación: datos útiles para después (decisiones, fechas, compromisos), sin repetir lo que ya sabe. */
+function buildLearnRequest(lines, notes, model, now = new Date()) {
+  const list = (notes || []).map(n => `- ${n.text}`).join('\n') || '(none)';
+  const convo = (lines || []).map(l => `${l.who === 'me' ? 'Javier' : 'Other'}: ${l.text}`).join('\n');
+  const system = `You help Javier remember his work conversations. It is ${nowEs(now)}.
+Already known (do not repeat): 
+${list}
+
+From the conversation, extract only concrete facts useful later: decisions, agreed dates or deadlines, commitments (who does what), names and roles, project facts, numbers. Skip small talk, opinions and anything uncertain. Write each fact in Spanish, short, self-contained, with absolute dates. Do not include passwords, card numbers or personal sensitive data.
+Reply ONLY with a JSON array (can be empty): [{"text":"...","scope":"today|week|always"}]. At most 5 items.`;
+  return { model, max_tokens: 500, thinking: NO_THINK, system: [{ type: 'text', text: system }], messages: [{ role: 'user', content: convo || '(empty)' }] };
+}
+async function learnFromConversation(cfg, lines, notes) {
+  if (!lines || lines.length < 2) return [];
+  const text = await callClaude(cfg.anthropicKey, buildLearnRequest(lines, notes, cfg.model), 20000);
+  const arr = parseJson(text, []);
+  return Array.isArray(arr) ? arr.filter(x => x && typeof x.text === 'string' && x.text.trim()).slice(0, 5) : [];
+}
+
+module.exports = { buildJarvisCommandRequest, jarvisCommand, jarvisAsk, buildLearnRequest, learnFromConversation, buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };

@@ -330,6 +330,8 @@ function looksEnglish(text) {
 function sendVoice(text) {
   clearTimeout(voice.joinTimer);
   if (!text || !voice.on) return;
+  if (window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
+  if (window.kbHear) window.kbHear('me', text);
   if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
   $('voiceInterim').textContent = '';

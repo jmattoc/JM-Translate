@@ -243,3 +243,38 @@ test('Lo que sé: la IA recibe tus notas y la hora, y solo responde si están ah
   delete process.env.JMC_ANTHROPIC_URL;
   delete require.cache[require.resolve('../ai')];
 });
+
+test('Jarvis: detecta «Oye Jarvis» como lo escribe el reconocedor y no confunde frases normales', () => {
+  const { kbSplitWake: w } = require('../renderer/kb');
+  for (const t of ['Oye Jarvis, anota que mañana estoy de vacaciones', 'oye yarvis anota que mañana', 'Jarbis, ¿qué quedamos con el cliente?', 'Hey Jarvis cambia a Cálidda', 'oye jota eme anota esto', 'Oye J.M., borra lo de la reunión'])
+    assert.ok(w(t), t);
+  assert.strictEqual(w('Oye Jarvis, anota que mañana estoy de vacaciones').command, 'anota que mañana estoy de vacaciones');
+  const mid = w('Perfecto, gracias. Oye Jarvis, anota que el lunes hay demo');
+  assert.strictEqual(mid.before, 'Perfecto, gracias.');
+  assert.strictEqual(mid.command, 'anota que el lunes hay demo');
+  for (const t of ['oye, ¿me escuchas bien?', 'el jardín está listo', 'vamos a revisar el servicio', 'jamás lo vi así']) assert.strictEqual(w(t), null, t);
+});
+
+test('Clientes: solo valen las notas del cliente activo y las de General', () => {
+  const { kbVisible, kbFindCtx } = require('../renderer/kb');
+  const notes = [{ text: 'correo', ctx: 'general' }, { text: 'demo Cálidda lunes', ctx: 'cal' }, { text: 'deploy Contasis', ctx: 'con' }, { text: 'vieja sin ctx' }];
+  assert.deepStrictEqual(kbVisible(notes, 'cal').map(n => n.text), ['correo', 'demo Cálidda lunes', 'vieja sin ctx']);
+  assert.deepStrictEqual(kbVisible(notes, 'general').map(n => n.text), ['correo', 'vieja sin ctx']);
+  const ctxs = [{ id: 'general', name: 'General' }, { id: 'cal', name: 'Cálidda' }, { id: 'con', name: 'Contasis' }];
+  assert.strictEqual(kbFindCtx(ctxs, 'calidda').id, 'cal');
+  assert.strictEqual(kbFindCtx(ctxs, 'CONTASIS').id, 'con');
+  assert.strictEqual(kbFindCtx(ctxs, 'Win'), null);
+});
+
+test('Jarvis: la orden y el aprendizaje llevan las notas, los clientes y fechas absolutas', () => {
+  const ai = require('../ai');
+  const cmd = ai.buildJarvisCommandRequest('cambia a Cálidda', [{ text: 'correo' }], 'm', new Date(2026, 11, 27, 11), ['General', 'Cálidda', 'Win']);
+  assert.match(cmd.system[0].text, /General, Cálidda, Win/);
+  assert.match(cmd.system[0].text, /"action":"context"/);
+  assert.match(cmd.system[0].text, /absolute dates/);
+  const learn = ai.buildLearnRequest([{ who: 'them', text: 'We go live on January 15' }, { who: 'me', text: 'Perfecto, yo preparo el despliegue' }], [{ text: 'ya sabido' }], 'm');
+  assert.match(learn.messages[0].content, /Other: We go live on January 15/);
+  assert.match(learn.messages[0].content, /Javier: Perfecto/);
+  assert.match(learn.system[0].text, /ya sabido/);
+  assert.match(learn.system[0].text, /passwords/);
+});

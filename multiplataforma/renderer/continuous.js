@@ -172,6 +172,8 @@ function onContMessage(m) {
 function contSend(text) {
   clearTimeout(cont.timer);
   if (!text || !voice.on || !cont.player) return;
+  if (window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
+  if (window.kbHear) window.kbHear('me', text);
   // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
   if (cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
     const cut = dropOverlap(cont.lastEs, text);
@@ -328,8 +330,8 @@ window.jmc.onEsAudio((ch, d) => {
   if (ch === 'es:audio') { const u = new Uint8Array(d.buf); job.chunks.push(u); job.subs.forEach(f => f(u)); }
   else { job.ended = true; if (d.error) window.jmc.log('ES voz error ' + d.error); job.subs.forEach(f => f(null)); }
 });
-window.sayEs = async text => {
-  if (!cfg.hearSpanish || typeof AudioContext === 'undefined') return;
+window.sayEs = async (text, force) => {
+  if ((!cfg.hearSpanish && !force) || typeof AudioContext === 'undefined') return;
   if (!es.player) { es.player = new PcmPlayer(['']); await es.player.start(); }
   const id = ++es.seq;
   const job = { chunks: [], ended: false, subs: new Set() };

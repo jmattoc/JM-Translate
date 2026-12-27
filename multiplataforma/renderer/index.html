@@ -134,7 +134,13 @@
 
   <dialog id="kb">
     <h2>🧠 Lo que sé</h2>
-    <p class="note">Cuéntale a la IA lo que debe saber. Cuando alguien te pregunte algo que está aquí, te muestra la respuesta y, si quieres, responde por ti con tu voz.</p>
+    <div class="kb-ctx">
+      <label>Cliente: <select id="kbCtx"></select></label>
+      <button id="kbCtxDel" type="button" class="hidden" title="Borrar este cliente y sus notas">🗑</button>
+      <span id="kbNewCtx" class="hidden"><input id="kbNewName" placeholder="Nombre (p. ej. Cálidda)"> <button id="kbNewBtn" type="button">Crear</button></span>
+    </div>
+    <p class="note kb-ctx-note">Usa solo las notas de este cliente y las de «General».</p>
+    <p class="kb-tip">🎙 Con «Mi voz» encendida, háblale: <b>«Oye Jarvis, anota que…»</b> · <b>«Oye Jarvis, ¿qué quedamos con…?»</b> · <b>«Oye Jarvis, cambia a Cálidda»</b>. No se traduce ni lo escucha la reunión.</p>
     <div class="kb-add">
       <textarea id="kbText" rows="3" placeholder="Ej.: Hoy no voy a poder estar en la reunión de las 4. La reemplazo el lunes a las 10."></textarea>
       <div class="kb-row">
@@ -142,9 +148,12 @@
         <button id="kbAddBtn" type="button" class="primary">＋ Agregar</button>
       </div>
     </div>
+    <p class="note" id="kbPending"></p>
     <ul id="kbList" class="kb-list"></ul>
     <label class="check"><input id="kbSuggest" type="checkbox"> <span>💬 Mostrarme en pantalla la respuesta cuando me pregunten algo que está aquí</span></label>
     <label class="check"><input id="kbAutoAnswer" type="checkbox"> <span><b>🗣 Responder por mí</b> con mi voz, sin preguntarme. Solo usa lo que está aquí: si no lo sabe, se queda callado. Necesita «Mi voz» encendida.</span></label>
+    <label class="check"><input id="kbLearn" type="checkbox"> <span>🎧 <b>Aprender de mis conversaciones</b>: anota solo decisiones, fechas y compromisos que se mencionen (aparecen con 🎧 para que los revises). No funciona en 🛡 Modo reunión.</span></label>
+    <label class="check"><input id="kbWeb" type="checkbox"> <span>🌐 Cuando le pregunto a Jarvis, buscar en internet si mis notas no tienen la respuesta</span></label>
     <menu><button id="kbCloseBtn" type="button" class="primary">Listo</button></menu>
   </dialog>
 
