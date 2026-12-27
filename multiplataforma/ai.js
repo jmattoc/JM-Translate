@@ -494,4 +494,13 @@ async function learnFromConversation(cfg, lines, notes) {
   return Array.isArray(arr) ? arr.filter(x => x && typeof x.text === 'string' && x.text.trim()).slice(0, 5) : [];
 }
 
-module.exports = { buildJarvisCommandRequest, jarvisCommand, jarvisAsk, buildLearnRequest, learnFromConversation, buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };
+/** ¿La frase está claramente en inglés? (para la salida en español: solo entonces hay que traducir) */
+const EN_COMMON = new Set('the you your what how why when where is are was were have has do does did can could would should will we they this that with for about and of to in on it my me be i'.split(' '));
+const ES_COMMON = new Set('el la los las de que y en un una es por con para no se lo mi tu yo como pero mas muy este esta eso hay estamos tengo me'.split(' '));
+function looksEnglish(text) {
+  const w = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z]+/g) || [];
+  const en = w.filter(x => EN_COMMON.has(x)).length, es = w.filter(x => ES_COMMON.has(x)).length;
+  return w.length >= 2 && en >= 1 && en > es * 2;
+}
+
+module.exports = { looksEnglish, buildJarvisCommandRequest, jarvisCommand, jarvisAsk, buildLearnRequest, learnFromConversation, buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };

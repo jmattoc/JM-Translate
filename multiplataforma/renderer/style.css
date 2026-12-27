@@ -179,8 +179,6 @@ button.kb-badge { border: 0; }
 .copilot { position: relative; max-height: 45vh; overflow-y: auto; flex-shrink: 0; }
 .copilot .hint { padding-right: 24px; }
 .copilot .close { position: absolute; top: 6px; right: 6px; border: 0; background: none; padding: 2px 7px; color: #c8c8c8; }
-.lines:empty::before { content: 'Pulsa «Escuchar» para ver en español lo que dicen.\A Pulsa «Mi voz en inglés» para hablar en español y que te oigan en inglés.\A En «Lo que sé» van las notas de cada cliente, para que la IA responda con ellas.'; white-space: pre-line; line-height: 2; color: #a0a4ab; margin: auto; max-width: 420px; }
-.lines:empty::after { content: none; }
 details { border-top: 1px solid #3a3f4b; margin-top: 10px; padding-top: 8px; }
 summary { cursor: pointer; font-size: 14px; padding: 4px 0; }
 dialog label.check input { flex-shrink: 0; }
@@ -190,3 +188,31 @@ dialog label.check input { flex-shrink: 0; }
 menu.inline { flex-wrap: wrap; justify-content: flex-start; }
 menu.inline button, #kbOkAll { white-space: nowrap; }
 .copilot[data-from="kb"] .copilot-actions { display: none; }
+
+/* Pantalla de inicio */
+.home { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; max-width: 420px; width: 100%; margin: 0 auto; }
+.home h1 { font-size: 22px; line-height: 1.25; margin: 0 0 6px; text-wrap: balance; }
+body.has-talk .home, body.voice-mode .home { display: none; }
+body:not(.has-talk):not(.voice-mode) .lines, body:not(.has-talk):not(.voice-mode) #interim { display: none; }
+body:not(.has-talk):not(.voice-mode) #meetBtn { display: none; }
+.ask-row { display: flex; flex-direction: column; gap: 6px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.seg button { padding: 10px; }
+.seg button[aria-pressed="true"] { background: #24446f; border-color: #7fb3ff; color: #fff; font-weight: 600; }
+.big { font-size: 18px; font-weight: 600; padding: 14px; }
+.linklike { background: none; border: 0; color: #9ec6ff; text-decoration: underline; padding: 6px; }
+.home .note { margin: 0; min-height: 2.8em; }
+button:disabled { opacity: .6; cursor: default; }
+/* En la reunión: una sola línea de estado y la conversación con todo el espacio */
+.mute { background: #b3261e; border-color: #b3261e; color: #fff; font-weight: 600; }
+.mute.on { background: #1f6b3a; border-color: #1f6b3a; }
+.status:empty, .vinterim:empty { display: none; }
+body.voice-mode #status:not(.error) { display: none; }
+body.voice-mode .voice { background: none; padding: 0 2px; }
+body.voice-mode .copilot { max-height: 32vh; }
+.line.me.same .tr { display: none; }
+.line.me.same .orig, .line.me.same.spoken .orig .w.said { font-size: 15px; color: #d8f5df; }
+.setup-msg { min-height: 1.4em; color: #f0d27a; }
+#setup p { font-size: 14px; }
+#setup .note { font-size: 12px; }
+#setup .row { flex-wrap: wrap; }

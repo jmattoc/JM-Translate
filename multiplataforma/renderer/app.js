@@ -65,7 +65,7 @@ async function saveSettings() {
     phone: $('phone').checked,
   });
   applyPhone();
-  setStatus(session ? 'Escuchando' : 'Ajustes guardados', session ? 'live' : '');
+  setStatus(session ? '👂 Escuchando la reunión' : '', session ? 'live' : '');
 }
 
 // ───────────── audio → Deepgram ─────────────
@@ -87,10 +87,11 @@ async function getAudioStream() {
 
 async function start() {
   const local = cfg.engine !== 'deepgram';
+  if (!cfg.anthropicKey) { openSetup(1); return; } // sin clave no hay traducción: mejor guiar que «escuchar» sin resultado
   if (!local && !cfg.deepgramKey) { setStatus('Falta la clave de Deepgram (⚙ Ajustes), o elige el motor local.', 'error'); return; }
   wantListening = true;
   clearTimeout(retryTimer);
-  $('startBtn').textContent = 'Detener';
+  $('startBtn').textContent = '⏹ Dejar de escuchar';
   setStatus('Conectando…');
   try {
     const stream = await getAudioStream();
@@ -106,7 +107,7 @@ async function start() {
       const r = await window.jmc.sttStart();
       if (!r.ok) throw new Error(r.error);
       node.port.onmessage = e => window.jmc.sttAudio(e.data);
-      setStatus('Escuchando (motor local)', 'live');
+      setStatus('👂 Escuchando la reunión', 'live');
     } else {
       ws = new WebSocket(deepgramUrl(), ['token', cfg.deepgramKey]);
       ws.binaryType = 'arraybuffer';
@@ -124,7 +125,7 @@ async function start() {
 
     session = { stream, ctx, ws, keepAlive, local };
     state = new TranscriptState();
-    $('startBtn').textContent = 'Detener';
+    $('startBtn').textContent = '⏹ Dejar de escuchar';
   } catch (err) {
     const d = await window.jmc.diagnoseCapture().catch(() => ({}));
     window.jmc.log('DIAGNOSTICO ' + JSON.stringify(d) + ' error=' + err.message);
@@ -149,8 +150,8 @@ function stop() {
   wantListening = false;
   clearTimeout(retryTimer);
   teardown();
-  $('startBtn').textContent = 'Escuchar';
-  setStatus('Detenido');
+  $('startBtn').textContent = '👂 Solo ver subtítulos';
+  setStatus('');
   if (window.kbLearnNow) window.kbLearnNow(); // terminó la llamada: lo último que se habló también se resume
 }
 
@@ -167,7 +168,7 @@ function teardown() {
   s.stream.getTracks().forEach(t => t.stop());
   s.ctx.close();
   $('interim').textContent = '';
-  if (!wantListening) $('startBtn').textContent = 'Escuchar';
+  if (!wantListening) $('startBtn').textContent = '👂 Solo ver subtítulos';
 }
 
 // ───────────── subtítulos y copiloto ─────────────
@@ -239,7 +240,7 @@ function addLine(original) {
       if (es && isSpanishText(original)) { orig.textContent = es; tr.textContent = original; }
       else if (es && es.trim() && cfg.hearSpanish && window.sayEs) window.sayEs(es.trim()); // opcional: oírlo en español
     })
-    .catch(err => { tr.textContent = '(sin traducción: ' + err.message + ')'; });
+    .catch(err => { tr.textContent = '(sin traducción) ' + friendly(err); });
 }
 
 function maybeAskCopilot(question, context) {
@@ -284,7 +285,7 @@ async function askCopilot(question, context) {
     if (id !== copilotRequest) return;
     $('copilotHint').textContent = 'Copiloto no disponible';
     window.jmc.log('COPILOTO ERROR ' + err.message);
-    $('copilotEs').textContent = err.message;
+    $('copilotEs').textContent = friendly(err);
   }
 }
 
@@ -374,7 +375,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   window.jmc.onCopilotPartial(onCopilotPartial);
   $('speakBtn').onclick = () => speak(0.9);
   $('slowBtn').onclick = () => speak(0.65);
-  $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') saveSettings(); });
+  $('settings').addEventListener('close', () => { saveSettings(); });
   $('askForm').onsubmit = e => {
     e.preventDefault();
     const q = $('askInput').value.trim();
@@ -382,8 +383,8 @@ window.addEventListener('DOMContentLoaded', async () => {
     askCopilot(q, state.context.slice(-6));
     $('askInput').value = '';
   };
-  if (!cfg.anthropicKey) setStatus('Primero abre ⚙ Ajustes y pega tu clave de Anthropic.');
-  else if (cfg.autoStart) start(); // escucha sola al abrir: WhatsApp, Meet, Teams, Zoom, películas… todo lo que suene
+  setStatus('');
+  if (cfg.anthropicKey && cfg.autoStart) start(); // escucha sola al abrir: WhatsApp, Meet, Teams, Zoom, películas… todo lo que suene
 });
 
 // ── 📷 Ver pantalla ──

@@ -9,8 +9,8 @@
 </head>
 <body>
   <header>
-    <button id="startBtn" class="primary" title="Escuchar la reunión y ver los subtítulos en español">Escuchar</button>
-    <button id="voiceBtn" title="Hablas en español y te escuchan en inglés, con tu voz (Cmd/Ctrl+Option+V)">🗣 Mi voz en inglés</button>
+    <button id="meetBtn" class="primary" title="Enciende tu voz y los subtítulos">▶ Empezar</button>
+    <button id="muteBtn" class="mute hidden" title="Corta tu voz al instante (Cmd/Ctrl+Option+V)">🔇 Callar mi voz</button>
     <button id="kbBtn" title="Lo que sé: tus notas por cliente, para que la IA responda">🧠 Lo que sé</button>
     <span class="spacer"></span>
     <button id="moreBtn" class="icon" title="Más opciones" aria-label="Más opciones" aria-expanded="false" aria-controls="moreMenu">⋯</button>
@@ -19,6 +19,7 @@
   </header>
   <div id="moreMenu" class="more hidden">
     <h4>En la reunión</h4>
+    <button id="startBtn" title="Solo leer en español lo que dicen, sin usar tu voz">👂 Solo ver subtítulos</button>
     <button id="suggestBtn" title="Sugerencias de respuesta por IA: actívalo cuando las quieras">💡 Sugerirme respuestas</button>
     <button id="screenBtn" title="El copiloto usa lo que se comparte (Jira, diagrama, código) por 3 minutos (Cmd/Ctrl+Option+S)">📷 Usar lo que se ve en pantalla</button>
     <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
@@ -30,8 +31,9 @@
   </div>
 
   <div class="quick">
+    <button id="langBtn" class="chip hidden" type="button" title="Toca para cambiar entre inglés y español">🔊 Sale en inglés</button>
     <span id="recBadge" class="rec-badge hidden" title="Se está grabando la conversación (Ajustes → Mi voz)">⏺ GRABANDO</span>
-    <button id="kbBadge" class="kb-badge hidden" type="button" title="La IA responde por ti con tu voz, solo con lo que está en «Lo que sé». Toca para cambiarlo.">🗣 Respondiendo por ti</button>
+    <button id="kbBadge" class="kb-badge hidden" type="button" title="La app responde por ti con lo que está en «Lo que sé». Toca para apagarlo.">🗣 Respondiendo por ti · Apagar</button>
     <span id="modeChips" class="chips"></span>
     <button id="answerNowBtn" title="Pedir la respuesta ya, sin esperar la pausa (Cmd/Ctrl+Option+K)">⚡ Responder ya</button>
     <button id="pttBtn" class="ptt hidden" title="Mantén presionado este botón mientras hablas; al soltar, se envía. También: Cmd/Ctrl+Option+B para empezar y otra vez para enviar.">🎙 Mantén para hablar</button>
@@ -54,6 +56,16 @@
     <div id="trainResult" class="train"></div>
   </section>
 
+  <section id="home" class="home">
+    <h1>Habla y que te escuchen con tu voz</h1>
+    <div class="ask-row"><span id="homeLangLabel">¿En qué idioma te van a escuchar?</span>
+      <div class="seg" role="group" aria-labelledby="homeLangLabel"><button type="button" data-lang="en">Inglés</button><button type="button" data-lang="es">Español</button></div></div>
+    <div class="ask-row"><span id="homeWhoLabel">¿Quién va a hablar?</span>
+      <div class="seg" role="group" aria-labelledby="homeWhoLabel"><button type="button" data-who="any">Cualquiera</button><button type="button" data-who="me">Solo yo</button></div></div>
+    <p id="homeWhoNote" class="note"></p>
+    <button id="homeStart" class="primary big" type="button">▶ Empezar a hablar</button>
+    <button id="homeListen" class="linklike" type="button">Solo quiero leer en español lo que dicen</button>
+  </section>
   <section id="lines" class="lines"></section>
   <div id="interim" class="interim"></div>
 
@@ -62,14 +74,40 @@
     <button type="submit">Preguntar</button>
   </form>
 
+  <dialog id="setup">
+    <p id="setupProgress" class="note"></p>
+    <div id="setup1">
+      <h2>Pega tus dos claves</h2>
+      <p class="note">Se guardan solo en esta computadora. Con la de ElevenLabs, cualquiera puede usar tu voz: compártela solo con quien autorices.</p>
+      <label>Clave de Anthropic (traduce) <input id="setupAnthropic" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <label>Clave de ElevenLabs (tu voz) <input id="setupEleven" type="password" autocomplete="off" placeholder="sk_…"></label>
+    </div>
+    <div id="setup2" class="hidden">
+      <h2>Micrófono virtual</h2>
+      <p>Es lo que lleva tu voz a Meet, Teams, Zoom o WhatsApp.</p>
+      <p id="setupMicOk"></p>
+      <div id="setupMicHow" class="hidden"><p id="setupMicSteps" class="note"></p>
+        <div class="row"><button id="setupMicGet" type="button">Abrir la descarga</button><button id="setupMicCheck" type="button">Ya lo instalé, revisar</button></div>
+        <p class="note">También puedes continuar sin él para probar: sonará por tus parlantes.</p></div>
+    </div>
+    <div id="setup3" class="hidden">
+      <h2>Prueba tu voz</h2>
+      <div class="row"><button id="setupTest" type="button">🔊 Escuchar cómo sueno</button></div>
+      <p>En la reunión, elige como micrófono <b id="setupMicName"></b> y usa audífonos.</p>
+    </div>
+    <p id="setupMsg" class="setup-msg" role="status"></p>
+    <menu><button id="setupClose" type="button">Ahora no</button><button id="setupBack" type="button">Atrás</button><button id="setupNext" type="button" class="primary">Continuar</button></menu>
+  </dialog>
+
   <dialog id="settings">
     <form method="dialog" id="settingsForm">
       <h2>Ajustes</h2>
+      <p class="note">Los cambios se guardan solos.</p>
       <h3>Lo básico</h3>
       <label>Clave de Anthropic (traduce y responde)
         <input id="anthropicKey" type="password" placeholder="sk-ant-…" autocomplete="off">
       </label>
-      <label>Clave de ElevenLabs (tu voz en inglés)
+      <label>Clave de ElevenLabs (tu voz)
         <input id="elevenKey" type="password" autocomplete="off" placeholder="sk_…"></label>
       <label>Micrófono virtual (por ahí te escucha la reunión)
         <select id="voiceOutput"></select>
@@ -142,7 +180,7 @@
       </details>
       <h3>Consumo de este mes</h3>
       <p id="usageInfo" class="note">…</p>
-      <menu><button value="cancel">Cancelar</button><button id="saveBtn" value="save" class="primary">Guardar</button></menu>
+      <menu><button id="setupAgain" type="button">Repetir la guía inicial</button><button id="saveBtn" value="save" class="primary">Listo</button></menu>
     </form>
   </dialog>
 
@@ -157,7 +195,7 @@
     <div class="kb-add">
       <textarea id="kbText" rows="3" placeholder="Ej.: Hoy no voy a poder estar en la reunión de las 4. La reemplazo el lunes a las 10."></textarea>
       <div class="kb-row">
-        <label class="kb-scope">Vale: <select id="kbScope"><option value="today">solo hoy</option><option value="week">esta semana</option><option value="always">siempre</option></select></label>
+        <label class="kb-scope">Vale: <select id="kbScope"><option value="always">siempre</option><option value="week">esta semana</option><option value="today">solo hoy</option></select></label>
         <button id="kbAddBtn" type="button" class="primary">＋ Agregar</button>
       </div>
     </div>
@@ -235,6 +273,7 @@
   </dialog>
 
   <script src="transcript.js"></script>
+  <script src="home.js"></script>
   <script src="app.js"></script>
   <script src="practice.js"></script>
   <script src="voice.js"></script>

@@ -28,11 +28,11 @@ function voiceUi(text, cls = '', short = '') {
   }
 }
 
-function addVoiceLine(es, en, ms) {
+function addVoiceLine(es, en, ms, label = 'Tú', same = cfg.voiceLang === 'es') {
   // Una sola columna tipo chat: lo que te dicen y lo que dices tú, en orden, lo último abajo.
   const row = document.createElement('div');
   row.className = 'line me';
-  const who = document.createElement('div'); who.className = 'who'; who.textContent = 'Tú';
+  const who = document.createElement('div'); who.className = 'who'; who.textContent = label;
   // Siempre igual: inglés chico arriba, español grande abajo.
   const b = document.createElement('div'); b.className = 'orig';
   const words = document.createElement('span'); // el inglés palabra por palabra: se resalta mientras suena
@@ -40,6 +40,7 @@ function addVoiceLine(es, en, ms) {
   b.append(words, c);
   const a = document.createElement('div'); a.className = 'tr'; a.textContent = es;
   row.append(who, b, a);
+  if (same) row.classList.add('same'); // sale en español: no hace falta mostrar el texto dos veces
   let lit = 0;
   const paint = () => [...words.children].forEach((w, i) => w.classList.toggle('said', i < lit));
   const setWords = text => {
@@ -211,6 +212,7 @@ async function playSeg(seg, onPlaying, onProgress) {
 }
 
 function sendVoiceStream(text, line, t0, context) {
+  const epoch = voice.epoch;
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
@@ -226,7 +228,7 @@ function sendVoiceStream(text, line, t0, context) {
       en = (en + ' ' + seg.en).trim();
       line.set(en, Date.now() - t0);
       voice.saidAt.push({ t: Date.now(), en: seg.en }); if (voice.saidAt.length > 20) voice.saidAt.shift();
-      if (!voice.on) continue;
+      if (!voice.on || epoch !== voice.epoch) continue;
       if (!firstPlay) firstPlay = Date.now() - t0;
       const before = wordsDone, segWords = seg.en.split(/\s+/).filter(Boolean).length;
       await playSeg(seg, () => { if (!sounded) sounded = Date.now() - t0; }, f => line.progress(before + f * segWords));
@@ -237,7 +239,7 @@ function sendVoiceStream(text, line, t0, context) {
     streamJobs.delete(id);
     const r = job.result || {};
     if (echo) { line.remove(); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
-    if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (r.error && !en) { line.set('⚠ ' + friendly(r.error)); voiceUi(friendly(r.error), 'error'); return; }
     if (!en) { line.remove(); return; }
     voice.said.push(en);
     line.done();
@@ -283,9 +285,17 @@ window.isOwnVoiceEcho = text => {
   if (!voice.on && !voice.playing) return false;
   const words = echoWords(text);
   if (words.length < 2) return false;
+  // En español hablas con las mismas palabras que suenan: solo es eco si repite casi igual, y en orden, una frase entera.
+  if (cfg.voiceLang === 'es') return words.length >= 4 && voice.saidAt.some(s => Date.now() - s.t < 8000 && sameRun(words, echoWords(s.en)) >= 0.85);
   const pool = new Set(voice.saidAt.filter(s => Date.now() - s.t < 12000).flatMap(s => echoWords(s.en)));
   return pool.size > 0 && words.filter(w => pool.has(w)).length / words.length >= 0.6;
 };
+/** Qué parte de «a» aparece en «b» en el mismo orden (0 a 1). */
+function sameRun(a, b) {
+  const d = new Array(b.length + 1).fill(0);
+  for (const w of a) { let prev = 0; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = w === b[j - 1] ? prev + 1 : Math.max(d[j], d[j - 1]); prev = t; } }
+  return a.length ? d[b.length] / a.length : 0;
+}
 function isEcho(text) {
   const mine = echoWords(text);
   if (!mine.length) return false;
@@ -332,7 +342,8 @@ function sendVoice(text) {
   if (!text || !voice.on) return;
   if (window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
   if (window.kbHear) window.kbHear('me', text);
-  if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
+  if (voice.muted) return;
+  if (cfg.voiceLang !== 'es' && looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); voice.joiner.flush && voice.joiner.flush(); return; }
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) { window.jmc.log(`MIVOZ mi inglés volvió al micrófono, omitido [${text}]`); return; }
   $('voiceInterim').textContent = '';
   const t0 = Date.now();
@@ -344,7 +355,7 @@ function sendVoice(text) {
   voice.queue = voice.queue.then(async () => {
     const r = await job;
     if (isEcho(text)) { line.remove(); window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
-    if (r.error) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (r.error) { line.set('⚠ ' + friendly(r.error)); voiceUi(friendly(r.error), 'error'); return; }
     if (!r.en) { line.remove(); return; }
     line.set(r.en, Date.now() - t0);
     if (window.trackSpeech) { window.trackSpeech('tool', r.en); window.rememberPhrase(r.en); }
@@ -428,6 +439,7 @@ async function startVoiceNow() {
   node.port.onmessage = e => {
     // Si te escuchas por parlantes, no tomar tu propia voz en inglés como si hablaras tú.
     if (voice.playing && cfg.voiceMonitor && !contOn()) return; // en modo continuo sigues hablando mientras suena tu inglés
+    if (voice.muted) return; // «Callar mi voz»: no se escucha ni se envía nada
     if (pttOn() && !voice.talking) return; // pulsar para hablar: solo mientras está activado
     window.jmc.voiceAudio(e.data);
   };
@@ -440,9 +452,8 @@ async function startVoiceNow() {
   startRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));
   window.voiceActive = true;
   document.body.classList.add('voice-mode');
-  $('voiceBtn').textContent = '⏹ Mi voz';
-  $('voiceBtn').classList.add('rec');
-  const where = cfg.voiceOutput ? 'en el micrófono virtual' : 'por tus parlantes (elige el micrófono virtual en Ajustes)';
+  const outLang = cfg.voiceLang === 'es' ? 'español' : 'inglés';
+  const where = cfg.voiceOutput ? 'en el micrófono virtual' : 'por tus parlantes (falta el micrófono virtual)';
   let outName = window.jmc.platform === 'darwin' ? 'BlackHole 2ch' : 'CABLE Output';
   try {
     const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === cfg.voiceOutput);
@@ -457,8 +468,8 @@ async function startVoiceNow() {
       : `${micHint} (No pude cambiar el micrófono de la Mac: ${r.error})`;
   }
   const how = contOn() ? ' Modo continuo: habla con naturalidad, se traduce por pedazos mientras hablas y se calla si el otro te interrumpe.' : pttOn() ? ' Mantén presionado el botón «Mantén para hablar» mientras hablas; al soltarla, sale en inglés.' : '';
-  voiceUi(`🟢 Habla en español: sale en inglés ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
-    `🟢 Mi voz activa${contOn() ? ' · continuo' : ''}${voice.sysmic ? ' · micrófono listo' : ''}${voice.rec ? ' · ⏺ grabando' : ''}`);
+  voiceUi(`🟢 Habla: sale en ${outLang} ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
+    cfg.voiceOutput ? (voice.sysmic ? '🟢 Habla, te escuchan' : `🟢 Habla. En la reunión elige el micrófono «${outName}»`) : '🟠 Habla: suena por tus parlantes, la reunión aún no te escucha');
 }
 
 // El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.
@@ -489,10 +500,18 @@ async function stopVoice() {
   if (voice.stream) voice.stream.getTracks().forEach(t => t.stop());
   if (voice.ctx) await voice.ctx.close().catch(() => {});
   voice.stream = voice.ctx = null;
-  $('voiceBtn').textContent = '🗣 Mi voz en inglés';
-  $('voiceBtn').classList.remove('rec');
+  voice.muted = false;
   $('voiceInterim').textContent = '';
-  voiceUi('En pausa. Pulsa «Mi voz en inglés» (Cmd/Ctrl+Option+V) para seguir.', '', '⏸ En pausa');
+  $('voiceBox').classList.add('hidden');
+  renderHome();
+}
+
+/** Corta ya lo que está sonando y descarta lo pendiente. */
+function hushVoice() {
+  clearTimeout(voice.joinTimer); voice.joiner.flush(); voice.pttText = [];
+  $('voiceInterim').textContent = '';
+  if (cont.player) { cont.gen++; cont.player.fadeStop(80); clearTimeout(cont.timer); cont.chunker.flush(); cont.early.reset(); cont.prevEn = ''; }
+  voice.epoch = (voice.epoch || 0) + 1; // sin modo continuo: lo que ya venía en camino tampoco suena
 }
 
 const toggleVoice = () => (voice.on ? stopVoice() : startVoice()).catch(err => { window.jmc.log('MIVOZ fallo ' + (err && err.stack || err)); voiceUi('Error: ' + (err && err.message || err), 'error'); });
@@ -537,7 +556,7 @@ async function loadVoiceSettings() {
   $('voiceOutputNote').textContent = [...sel.options].some(o => /blackhole|ideashare|cable input|vb-audio/i.test(o.text))
     ? 'Elige el micrófono virtual. En la reunión pon como micrófono ' + (window.jmc.platform === 'darwin' ? '«BlackHole 2ch».' : '«CABLE Output».')
     : (window.jmc.platform === 'darwin'
-      ? 'Falta el micrófono virtual: instala BlackHole 2ch (existingsound.com/blackhole o «brew install blackhole-2ch») y vuelve a abrir Ajustes.'
+      ? 'Falta el micrófono virtual: instala BlackHole 2ch (existential.audio/blackhole o «brew install blackhole-2ch») y vuelve a abrir Ajustes.'
       : 'Falta el micrófono virtual: instala VB-CABLE (vb-audio.com/Cable) y vuelve a abrir Ajustes.');
 }
 
@@ -573,7 +592,7 @@ async function testVoice() {
   await saveVoiceSettings();
   $('cloneInfo').textContent = 'Probando…';
   try {
-    await playVoice(await window.jmc.voiceTts("Hi everyone, this is my English voice. Can you hear me well?"));
+    await playVoice(await window.jmc.voiceTts("Hi everyone, this is my English voice. Can you hear me well?", 'en'));
     $('cloneInfo').textContent = 'Si sonó, la voz funciona. ' + (cfg.elevenVoiceId ? '(voz clonada)' : '');
   } catch (err) { $('cloneInfo').textContent = '⚠ ' + err.message; }
 }
@@ -635,8 +654,7 @@ async function toggleEnroll() {
 }
 
 function initVoice() {
-  $('voiceBtn').onclick = toggleVoice;
-  window.jmc.onVoiceHotkey(toggleVoice);
+  window.jmc.onVoiceHotkey(() => (voice.on ? setMuted(!voice.muted) : toggleMeeting())); // atajo: callar o volver a hablar
   window.jmc.onPttHotkey(togglePtt);
   window.jmc.onVoiceStream(onVoiceStream);
   // Botón: mantenerlo presionado = hablar; un toque corto = empieza, y otro toque = envía.
@@ -651,9 +669,9 @@ function initVoice() {
   $('pttBtn').addEventListener('pointerleave', () => { if (pressAt && !wasTalking && Date.now() - pressAt > 350) pttUp(); pressAt = 0; });
   window.jmc.onPttHold(down => (down ? pttDown() : pttUp()));
   window.jmc.onVoice(onVoiceMessage);
-  window.jmc.onVoiceError(err => { if (voice.on) stopVoice().then(() => voiceUi('Se detuvo el motor de voz (' + err + '). Pulsa «Mi voz en inglés» para volver a empezar.', 'error')); });
+  window.jmc.onVoiceError(err => { if (voice.on) stopVoice().then(() => voiceUi('Se detuvo el motor de voz (' + err + '). Pulsa «Empezar» para volver.', 'error')); });
   $('settingsBtn').addEventListener('click', () => loadVoiceSettings());
-  $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });
+  $('settings').addEventListener('close', () => setTimeout(saveVoiceSettings, 50));
   $('voiceTestBtn').onclick = testVoice;
   $('cloneBtn').onclick = toggleClone;
   $('enrollBtn').onclick = toggleEnroll;

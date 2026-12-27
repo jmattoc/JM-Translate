@@ -15,11 +15,18 @@ Ventana flotante para entrevistas en inglés:
 
 | Botón | Para qué |
 |---|---|
-| **Escuchar** | Subtítulos en español de lo que dicen |
-| **🗣 Mi voz en inglés** | Hablas en español y te oyen en inglés |
+| **▶ Empezar a hablar** | Enciende tu voz y los subtítulos en español. Antes eliges en qué idioma te escuchan y quién habla |
+| **🔇 Callar mi voz** | Corta tu voz al instante; otra vez, vuelve (atajo Cmd/Ctrl+Option+V) |
 | **🧠 Lo que sé** | Tus notas por cliente; «Oye Jarvis…», aprender de lo que se escucha y «Responder por mí» |
 
-Lo demás está en **⋯** (sugerencias, pantalla, modo reunión, historial, práctica). Lo que quede encendido se ve como etiqueta bajo la barra.
+La primera vez, una guía de tres pasos pide las claves, revisa el micrófono virtual y prueba la voz.
+
+- **Sale en inglés:** quien habla en español se oye en inglés, con la voz clonada de la cuenta de ElevenLabs.
+- **Sale en español:** se oye lo mismo que se dice, con esa voz. Si alguien habla en inglés, se pasa al español.
+- **Cualquiera / Solo yo:** «Solo yo» ignora otras voces (pide registrar tu voz 20 s). Con «Cualquiera», avisen en la reunión quién está hablando.
+- La clave de ElevenLabs permite usar esa voz: compártela solo con quien autorices.
+
+Lo demás está en **⋯** (solo subtítulos, sugerencias, pantalla, modo reunión, historial, práctica). Lo que quede encendido se ve como etiqueta bajo la barra.
 
 - **Responder por mí:** si escribes tu nombre, solo contesta cuando te nombran («Oye Javier, ¿cómo va…?»), con lo que está en tus notas confirmadas. Si preguntan en español, contesta en español.
 - **Aprender de lo que se escucha:** resume decisiones, fechas y compromisos en las notas del cliente activo. Si algo cambia, propone reemplazar la nota vieja. Nada aprendido se dice con tu voz hasta que lo confirmas.
@@ -83,7 +90,7 @@ Cómo funciona: tu micrófono → voz a texto en tu computadora (español) → C
 1. Instala el micrófono virtual: Mac → BlackHole 2ch (`brew install blackhole-2ch`); Windows → VB-CABLE (vb-audio.com/Cable).
 2. Ajustes → «Mi voz en inglés»: pega la clave de ElevenLabs, elige la salida «BlackHole 2ch» (Windows: «CABLE Input») y pulsa **Clonar mi voz** (lees un texto durante un minuto).
 3. En la reunión, elige como micrófono «BlackHole 2ch» (Windows: «CABLE Output»). Usa audífonos.
-4. Pulsa **🗣 Mi voz en inglés** o Cmd/Ctrl+Option+V. Habla en frases cortas: cada pausa breve se traduce y suena (≈1,5–3 s).
+4. Pulsa **▶ Empezar a hablar**. Habla en frases cortas: cada pausa breve se traduce y suena (≈1,5–3 s).
 
 Para hablar con tu voz real (sin traducir), vuelve a elegir tu micrófono normal en la reunión.
 

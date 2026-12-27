@@ -173,10 +173,14 @@ function pickClonedVoice(voices) {
 
 async function findClonedVoice(cfg) {
   if (!cfg.elevenKey) return null;
+  try { return await checkKey(cfg); } catch { return null; }
+}
+/** Igual, pero si la clave no sirve lo dice (guía inicial). */
+async function checkKey(cfg) {
   const res = await fetch(`${ELEVEN_URL}/v2/voices?search=${encodeURIComponent(CLONE_NAME)}&page_size=20`, {
     headers: { 'xi-api-key': cfg.elevenKey }, signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) return null;
+  if (!res.ok) throw await fail(res, 'ElevenLabs');
   return pickClonedVoice((await res.json()).voices);
 }
 
@@ -191,4 +195,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, checkKey, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

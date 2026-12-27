@@ -26,7 +26,9 @@ const DEFAULTS = {
   alwaysOnTop: true,
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
-  autoStart: true,
+  autoStart: false,          // escuchar apenas se abre (en Ajustes)
+  voiceLang: 'en',           // en qué idioma sale tu voz: 'en' (se traduce) o 'es' (lo que se dice, con tu voz)
+  setupSkipMic: false,       // en la guía inicial eligió seguir sin micrófono virtual
   phone: false,              // teleprompter en el celular (misma wifi)
   answerView: 'full',        // 'full' = respuesta completa grande; 'keys' = ideas clave grandes
   job: '',                   // descripción del puesto de la entrevista actual
@@ -396,8 +398,14 @@ app.whenReady().then(() => {
     setInterval(() => { if (!beatTimer) sysmic.restore('', logLine).catch(() => {}); }, 15000);
   }
   app.on('will-quit', () => { clearInterval(beatTimer); sysmic.stopBeat(); sysmic.restoreSync(cfg.sysmicPrevious); setPrev(''); });
+  const toSpanish = text => (ai.looksEnglish(text) ? ai.translate(cfg, text) : Promise.resolve(text));
   // español → inglés (Claude) → audio (ElevenLabs/OpenAI). Devuelve { en, audio, msAi, msTts }.
   ipcMain.handle('voice:speak', async (_e, spanish, context) => {
+    if (cfg.voiceLang === 'es') {
+      const t0 = Date.now(), text = await toSpanish(spanish), msAi = Date.now() - t0;
+      await ensureClonedVoice();
+      return { en: text, audio: await tts.synthesize({ ...cfg, ttsLang: 'es' }, text), msAi, msTts: Date.now() - t0 - msAi };
+    }
     const r = await ai.speakAs(cfg, spanish, context);
     if (!r.en) return { en: '', msAi: r.ms };
     await ensureClonedVoice();
@@ -414,11 +422,12 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     let seg = 0, firstAudio = 0;
     const jobs = [];
-    // «Responder por mí» en una llamada en español: se dice tal cual, con tu voz, sin pasarlo al inglés.
-    if (opts.raw) {
-      const rawCfg = { ...cfg, ttsLang: 'es', elevenModel: 'eleven_flash_v2_5' };
+    // Salida en español: se dice lo mismo, con tu voz. Si quien habla lo dijo en inglés, primero se pasa al español.
+    if ((opts.lang || cfg.voiceLang) === 'es') {
+      const rawCfg = { ...cfg, ttsLang: 'es', ...(opts.speed ? { voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : {}), ...(opts.tone && tts.VOICE_TONES[opts.tone] ? { voiceTone2: opts.tone } : {}) };
+      try { spanish = await toSpanish(spanish); } catch (err) { return { error: err.message, segs: 0 }; }
       send('voice:seg', { seg: 0, en: spanish });
-      try { await tts.synthesizeStream(rawCfg, spanish, u => { if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1 }; }
+      try { await tts.synthesizeStream(rawCfg, spanish, u => { if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm, prevText: opts.prevText || '' }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1 }; }
       catch (err) { send('voice:segEnd', { seg: 0, error: err.message }); return { error: err.message, segs: 1 }; }
     }
     let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
@@ -478,7 +487,15 @@ app.whenReady().then(() => {
       send('es:end', {});
     } catch (err) { send('es:end', { error: err.message }); }
   });
-  ipcMain.handle('voice:tts', async (_e, text) => { await ensureClonedVoice(); return tts.synthesize(cfg, text); });
+  ipcMain.handle('voice:tts', async (_e, text, lang) => { await ensureClonedVoice(); return tts.synthesize(lang === 'es' ? { ...cfg, ttsLang: 'es' } : cfg, text); });
+  // Guía inicial: comprueba las claves antes de guardarlas y dice si ya hay una voz clonada en la cuenta.
+  ipcMain.handle('setup:check', async (_e, keys) => {
+    const test = { ...cfg, ...keys }, out = { ai: '', voice: '', cloned: false };
+    try { await ai.translate(test, 'Hello'); } catch (err) { out.ai = err.message; }
+    if (keys.elevenKey) try { out.cloned = !!(await tts.checkKey(test)); } catch (err) { out.voice = err.message; }
+    return out;
+  });
+  ipcMain.handle('setup:virtual-mic', () => shell.openExternal(process.platform === 'darwin' ? 'https://existential.audio/blackhole/' : 'https://vb-audio.com/Cable/'));
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
     cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, elevenModel: '', elevenInstantId: voiceId, ttsProvider: 'elevenlabs' };

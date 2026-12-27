@@ -155,6 +155,7 @@ function onContMessage(m) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
     // Hablas seguido sin pausa: lo que ya es seguro sale a traducir ahora, sin esperar a que pares.
     if (m.me === false) return; // lo que va hablando no es tu voz: no se adelanta nada
+    if (cfg.voiceLang === 'es') return; // sin traducir no hay prisa: la frase completa se reconoce mejor y suena más natural
     const early = cont.early.interim(text);
     if (early) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + early : early); }
     return;
@@ -169,10 +170,11 @@ function onContMessage(m) {
 }
 
 /** Envía un pedazo: se traduce siguiendo lo anterior y su voz se pone en la cola, pegada a lo que ya suena. */
-function contSend(text, raw = false) { // raw: respuesta de «Responder por mí» que se dice en español, sin traducir
+function contSend(text, lang = '') { // lang: solo en «Responder por mí», el idioma en que se contesta ('es' o 'en')
+  const auto = !!lang, outLang = lang || (cfg.voiceLang === 'es' ? 'es' : 'en'), raw = outLang === 'es';
   clearTimeout(cont.timer);
-  if (!text || !voice.on || !cont.player) return;
-  if (!raw && window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
+  if (!text || !voice.on || !cont.player || voice.muted) return;
+  if (!auto && window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
   if (window.kbHear) window.kbHear('me', text);
   // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
   if (cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
@@ -180,7 +182,7 @@ function contSend(text, raw = false) { // raw: respuesta de «Responder por mí�
     if (cut !== text) { window.jmc.log(`MIVOZ trozo repetido quitado [${text}] → [${cut}]`); text = cut; if (!text.trim()) return; }
   }
   cont.lastEs = text; cont.lastEsAt = Date.now();
-  if (looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
+  if (!raw && looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
   if (isEcho(text)) { window.jmc.log(`MIVOZ eco omitido [${text}]`); return; }
   // Tu propia voz en inglés volviendo al micrófono (por los parlantes): es tu voz clonada, así que la huella dice «tú».
   // Se compara con lo que acabas de decir en inglés y se descarta, si no se repite en bucle («I'm really happy» ×3).
@@ -201,12 +203,12 @@ function contSend(text, raw = false) { // raw: respuesta de «Responder por mí�
   cont.lastSpeed = speed;
   // Lo último que dijiste en inglés: ElevenLabs lo usa para que la entonación siga, y no empiece cada pedazo de cero.
   const prevText = Date.now() - cont.prevAt < 8000 && cont.prevEn ? cont.prevEn.split(/\s+/).slice(-40).join(' ') : '';
-  const line = addVoiceLine(text, '', 0);
+  const line = addVoiceLine(text, '', 0, auto ? 'Tú · respondió la app' : 'Tú', raw);
   const context = [...state.context.slice(-4).map(c => 'They: ' + c), ...voice.said.slice(-3).map(c => 'Me: ' + c)];
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
-  window.jmc.voiceSpeakStream(id, text, context, raw ? { pcm: true, raw: true } : { pcm: true, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {
@@ -229,7 +231,7 @@ function contSend(text, raw = false) { // raw: respuesta de «Responder por mí�
     streamJobs.delete(id);
     const r = job.result || {};
     if (gen !== cont.gen) { line.set((en || '…') + ' ✋', Date.now() - t0); window.jmc.log(`MIVOZ continuo interrumpido [${text}]`); return; }
-    if (r.error && !en) { line.set('⚠ ' + r.error); voiceUi('Error: ' + r.error, 'error'); return; }
+    if (r.error && !en) { line.set('⚠ ' + friendly(r.error)); voiceUi(friendly(r.error), 'error'); return; }
     if (!en) { line.remove(); return; }
     cont.prevEn = prev ? prev + ' ' + en : en;
     cont.prevAt = Date.now();
@@ -317,7 +319,7 @@ window.onOtherSpeech = text => {
   cont.prevEn = '';
   window.jmc.log(`MIVOZ continuo: el otro habla (${kind}), me callo [${text}]`);
   voiceUi('✋ Te interrumpieron: tu voz se calló para escuchar.', 'live', '✋ Escuchando al otro');
-  setTimeout(() => { if (voice.on) voiceUi('🟢 Modo continuo: habla con naturalidad.', 'live', '🟢 Mi voz · continuo'); }, 2500);
+  setTimeout(() => { if (voice.on && !voice.muted) voiceUi('🟢 Habla con naturalidad.', 'live'); }, 2500);
 };
 
 // ── «Escuchar al otro en español» (opcional, apagado por defecto) ──

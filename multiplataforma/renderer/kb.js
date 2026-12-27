@@ -104,7 +104,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const on = !!cfg.kbAutoAnswer;
     el('kbBadge').classList.toggle('hidden', !on);
     el('kbBtn').classList.toggle('on', on);
-    el('kbBtn').textContent = '🧠 ' + (ctxId() === 'general' ? 'Lo que sé' : ctxName()) + (notes.length ? ` (${notes.length})` : '');
+    el('kbBtn').textContent = '🧠 ' + (ctxId() === 'general' ? 'Lo que sé' : ctxName()) + (pending ? ` · ${pending} por revisar` : notes.length ? ` (${notes.length})` : '');
     el('kbBtn').title = `🧠 Lo que sé · contexto: ${ctxName()} (${notes.length} nota${notes.length === 1 ? '' : 's'}). Toca para ver, agregar o cambiar de cliente`;
   }
   const kbId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -141,7 +141,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     kb.busy = true;
     const askedAt = Date.now();
     try {
-      const speakMode = cfg.kbAutoAnswer && named && typeof voice !== 'undefined' && voice.on;
+      const speakMode = cfg.kbAutoAnswer && named && !voice.muted && typeof voice !== 'undefined' && voice.on;
       // Para hablar con tu voz solo usa lo que tú escribiste o confirmaste; para mostrar en pantalla, todo.
       let r = await window.jmc.kbAnswer(question, context, speakMode);
       let strictHit = speakMode && r.found;
@@ -161,11 +161,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const otherKept = typeof cont !== 'undefined' && cont.otherAt > askedAt + 300;
       const meTalking = voice.playing || (el('voiceInterim') && el('voiceInterim').textContent.trim());
       if (otherKept || meTalking) { window.jmc.log('BASE no respondí: ' + (otherKept ? 'el otro siguió hablando' : 'estabas hablando')); el('copilotHint').textContent = '🧠 Con lo que sé puedes responder (no hablé para no interrumpir)'; return true; }
+      if (voice.muted || !cfg.kbAutoAnswer) return true; // lo callaste mientras pensaba
       if (r.answer === kb.lastAnswer && Date.now() - kb.lastAt < 60000) return true; // no repetir lo mismo
       kb.lastAnswer = r.answer; kb.lastAt = Date.now();
       window.jmc.log('BASE respondí por ti: ' + r.answer);
+      box.classList.add('hidden'); // la respuesta ya se ve en la conversación
       // Si te preguntaron en español, se responde en español; si no, sale en inglés como siempre.
-      if (typeof contOn === 'function' && contOn()) contSend(r.answer, isSpanishText(question)); else sendVoice(r.answer);
+      if (typeof contOn === 'function' && contOn()) contSend(r.answer, isSpanishText(question) ? 'es' : 'en'); else sendVoice(r.answer);
       return true;
     } catch (err) {
       window.jmc.log('BASE error ' + err.message);
@@ -276,7 +278,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     kbRender();
     const open = () => { kbRender(); kbFolderRender(); el('kb').showModal(); el('kbText').focus(); };
     el('kbBtn').onclick = open;
-    el('kbBadge').onclick = open;
+    // Un toque apaga «Responder por mí» y corta lo que esté diciendo.
+    el('kbBadge').onclick = () => { kbSave({ kbAutoAnswer: false }); if (voice.on) hushVoice(); };
     el('kbAddBtn').onclick = kbAdd;
     el('kbText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); kbAdd(); } });
     el('kbSuggest').onchange = () => kbSave({ kbSuggest: el('kbSuggest').checked });
