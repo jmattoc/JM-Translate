@@ -23,7 +23,7 @@ La primera vez, una guía de tres pasos pide las claves, revisa el micrófono vi
 
 - **Sale en inglés:** quien habla en español se oye en inglés, con la voz clonada de la cuenta de ElevenLabs.
 - **Sale en español:** se oye lo mismo que se dice, con esa voz. Si alguien habla en inglés, se pasa al español.
-- **Cualquiera / Solo yo:** «Solo yo» ignora otras voces (pide registrar tu voz 20 s). Con «Cualquiera», avisen en la reunión quién está hablando.
+- **Cualquiera / Solo yo:** se cambia en cualquier momento, también mientras hablas. «Solo yo» ignora otras voces (pide registrar tu voz 20 s) y avisa si descartó alguna. Con «Cualquiera», avisen en la reunión quién está hablando.
 - La clave de ElevenLabs permite usar esa voz: compártela solo con quien autorices.
 
 Lo demás está en **⋯** (solo subtítulos, sugerencias, pantalla, modo reunión, historial, práctica). Lo que quede encendido se ve como etiqueta bajo la barra.

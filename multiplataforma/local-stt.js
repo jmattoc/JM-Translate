@@ -125,6 +125,7 @@ class LocalStt {
     this.minScore = opts.minScore || 0.34; // medido 20–21 dic: tu voz real 0.35–0.86, otras voces (TV) -0.07–0.33
     this.print = null;
     if (this.myPrint) { try { this.print = new VoicePrint(modelsDir, sherpa); } catch (err) { this.myPrint = null; this.printError = err.message; } }
+    this.modelsDir = modelsDir; this.sherpa = sherpa;
     this.interimCount = 0;
     this.recognizer = opts.recognizer || createRecognizer(modelsDir, sherpa, opts.threads); // compartido entre canales: ~650 MB menos
     this.lagging = false; // true: vamos atrasados, se saltan los textos provisionales
@@ -139,6 +140,14 @@ class LocalStt {
     this.sinceInterim = 0;
     this.silence = 0;
     this.spoke = false;                   // hubo voz desde el último fin de turno
+  }
+
+  /** «¿Quién habla?» se puede cambiar con la voz encendida: con huella, solo pasa esa voz; sin huella, cualquiera. */
+  setVoice(voicePrint, minScore) {
+    this.myPrint = voicePrint && voicePrint.length ? voicePrint : null;
+    if (minScore) this.minScore = minScore;
+    if (this.myPrint && !this.print) this.print = new VoicePrint(this.modelsDir, this.sherpa);
+    this.phraseWho = null;
   }
 
   decode(samples) {

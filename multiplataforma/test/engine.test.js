@@ -66,3 +66,13 @@ test('Aprender: lo nuevo reemplaza a la nota vieja solo cuando lo confirmas, y s
   assert.deepStrictEqual(done.map(n => [n.id, n.confirmed, n.replaces]), [['b', true, undefined]]);
   assert.strictEqual(kbConfirm(back, []).length, 2);
 });
+
+test('Quién habla: se cambia con la voz encendida, sin reiniciar el motor', async () => {
+  const { made, fork } = fake(), h = new EngineHost(fork);
+  h.setVoice('yo', { voicePrint: [1] }); // apagado: no hace nada
+  const a = h.start('yo', '/m', {}, () => {}); ready(made[0], 'yo'); await a;
+  h.setVoice('yo', {}); h.setVoice('yo', { voicePrint: [1, 2], minScore: 0.34 });
+  assert.deepStrictEqual(made[0].sent.filter(m => m.type === 'voice').map(m => m.voicePrint), [null, [1, 2]]);
+  assert.strictEqual(made.length, 1);
+  h.kill();
+});

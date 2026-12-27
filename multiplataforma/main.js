@@ -43,7 +43,7 @@ const DEFAULTS = {
   voiceMonitor: true,        // escucharte también por tus audífonos
   voiceStream: true,         // la voz empieza a sonar mientras se genera (más rápido)
   hearSpanish: false,        // escuchar en tus audífonos, en español, lo que dice el otro (además de los subtítulos). Apagado por defecto
-  onlyMyVoice: true,         // «Solo traducir mi voz»: con tu huella de voz registrada, otra persona que se cuele por el micrófono no se traduce
+  onlyMyVoice: false,        // «Solo yo»: con tu huella de voz registrada, otra persona que se cuele por el micrófono no se traduce
   voicePrint: null,          // tu huella de voz (se registra en Ajustes)
   kbNotes: [],               // «Lo que sé»: tus notas para que la IA responda (cada una puede vencer hoy o en una semana)
   kbSuggest: true,           // mostrar en pantalla la respuesta cuando te preguntan algo que está en tus notas
@@ -229,8 +229,10 @@ app.whenReady().then(() => {
       try { kbSave(kbContexts || cfg.kbContexts, kbNotes || cfg.kbNotes); } catch (err) { logLine('BASE no pude guardar: ' + err.message); throw new Error('No pude guardar en la carpeta de «Lo que sé»: ' + err.message); }
       patch = rest;
     }
+    const whoBefore = cfg.onlyMyVoice;
     cfg = { ...cfg, ...patch };
     saveConfig();
+    if (cfg.onlyMyVoice !== whoBefore) engine.setVoice('yo', myVoiceOpts()); // se aplica al instante
     applyWindowSettings();
     return cfg;
   });
@@ -367,7 +369,7 @@ app.whenReady().then(() => {
     w.on('message', m => {
       if (m.type !== 'enrolled') return;
       if (!m.print) return done({ ok: false, error: m.error || 'Muy corto: habla al menos 15 segundos.' });
-      cfg = { ...cfg, voicePrint: m.print, onlyMyVoice: true }; saveConfig();
+      cfg = { ...cfg, voicePrint: m.print, onlyMyVoice: true }; saveConfig(); engine.setVoice('yo', myVoiceOpts());
       logLine(`MIVOZ huella de voz registrada (${m.parts} tramos)`);
       done({ ok: true, parts: m.parts });
     });

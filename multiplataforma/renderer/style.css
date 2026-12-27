@@ -216,3 +216,5 @@ body.voice-mode .copilot { max-height: 32vh; }
 #setup p { font-size: 14px; }
 #setup .note { font-size: 12px; }
 #setup .row { flex-wrap: wrap; }
+
+.other-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #4a3a12; border-radius: 8px; padding: 8px 10px; font-size: 13px; }

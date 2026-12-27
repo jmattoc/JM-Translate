@@ -32,6 +32,7 @@
 
   <div class="quick">
     <button id="langBtn" class="chip hidden" type="button" title="Toca para cambiar entre inglés y español">🔊 Sale en inglés</button>
+    <button id="whoBtn" class="chip hidden" type="button" title="Toca para cambiar entre cualquiera y solo tu voz">👥 Habla cualquiera</button>
     <span id="recBadge" class="rec-badge hidden" title="Se está grabando la conversación (Ajustes → Mi voz)">⏺ GRABANDO</span>
     <button id="kbBadge" class="kb-badge hidden" type="button" title="La app responde por ti con lo que está en «Lo que sé». Toca para apagarlo.">🗣 Respondiendo por ti · Apagar</button>
     <span id="modeChips" class="chips"></span>
@@ -44,6 +45,8 @@
     <div id="voiceLines"></div>
   </section>
   <div id="emergency" class="emergency hidden" style="display:none"></div>
+
+  <div id="otherVoice" class="other-voice hidden" role="status"><span>Escuché otra voz y no la pasé, porque está en «Solo yo».</span> <button id="otherVoiceOk" type="button">Dejar hablar a cualquiera</button></div>
 
   <section id="copilotBox" class="copilot hidden">
     <button id="copilotClose" class="close" type="button" title="Cerrar" aria-label="Cerrar">✕</button>

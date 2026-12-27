@@ -28,6 +28,8 @@ process.parentPort.on('message', e => {
     channels.delete(m.ch);
   } else if (m.type === 'audio' && c) {
     try { c.stt.lagging = !!m.at && Date.now() - m.at > LAG_MS; c.stt.feed(new Int16Array(m.buf)); } catch (err) { fail(err); }
+  } else if (m.type === 'voice' && c) {
+    try { c.stt.setVoice(m.voicePrint, m.minScore); } catch (err) { fail(err); }
   } else if (m.type === 'end' && c) {
     try { c.stt.endNow(); } catch (err) { fail(err); }
   } else if (m.type === 'decode') {

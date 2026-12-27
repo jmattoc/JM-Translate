@@ -313,7 +313,7 @@ function isEcho(text) {
 function onVoiceMessage(m) {
   if (!voice.on) return;
   if (contOn()) return onContMessage(m); // modo continuo (continuous.js)
-  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
+  if (m.type === 'NotMe') { noteOtherVoice(m.text); window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}) [${m.text}]`); return; }
   if (pttOn()) return onPttMessage(m);
   if (m.type === 'UtteranceEnd') return sendVoice(voice.joiner.flush());
   if (m.type !== 'Results') return;

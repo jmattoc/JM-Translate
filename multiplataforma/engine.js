@@ -59,6 +59,8 @@ class EngineHost {
   // «at» permite al motor saber si va atrasado y saltarse los textos provisionales (computadoras lentas).
   audio(ch, buf) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'audio', ch, buf, at: Date.now() }); }
   end(ch) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'end', ch }); }
+  /** Cambia quién puede hablar sin reiniciar: voicePrint null = cualquiera. */
+  setVoice(ch, { voicePrint = null, minScore } = {}) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'voice', ch, voicePrint, minScore }); }
   stop(ch) {
     const c = this.channels.get(ch);
     if (!c) return;

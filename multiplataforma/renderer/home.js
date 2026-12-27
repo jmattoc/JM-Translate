@@ -51,7 +51,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('muteBtn').classList.toggle('hidden', !voice.on);
     $('muteBtn').classList.toggle('on', !!voice.muted);
     $('muteBtn').textContent = voice.muted ? '🎙 Volver a hablar' : '🔇 Callar mi voz';
-    $('langBtn').classList.toggle('hidden', !voice.on && !$('lines').firstElementChild);
+    // Fuera de la pantalla de inicio, idioma y quién habla siguen a la vista y se cambian de un toque.
+    const home = !voice.on && !$('lines').firstElementChild;
+    $('whoBtn').textContent = onlyMe() ? '👤 Habla solo yo' : '👥 Habla cualquiera';
+    for (const id of ['langBtn', 'whoBtn']) $(id).classList.toggle('hidden', home);
+    if (!voice.on || !onlyMe()) $('otherVoice').classList.add('hidden');
   };
 
   async function setLang(l) { cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome(); }
@@ -75,6 +79,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (on) { hushVoice(); voiceUi('🔇 Tu voz está callada: la reunión no te escucha.', 'error'); }
     else voiceUi('🟢 Habla con naturalidad.', 'live');
     renderHome();
+  };
+
+  // «Solo yo» descartó una frase de otra persona: se dice en pantalla, con el botón para permitirla.
+  let otherAt = [];
+  window.noteOtherVoice = text => {
+    if (String(text || '').trim().split(/\s+/).length < 2) return;
+    otherAt = [...otherAt.filter(t => Date.now() - t < 20000), Date.now()];
+    if (otherAt.length >= 2 && !voice.muted) $('otherVoice').classList.remove('hidden');
   };
 
   // ── Guía inicial ──
@@ -132,10 +144,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('langBtn').onclick = () => setLang(lang() === 'en' ? 'es' : 'en');
     $('homeListen').onclick = () => $('startBtn').click();
     document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => setLang(b.dataset.lang); });
-    document.querySelectorAll('[data-who]').forEach(b => { b.onclick = async () => {
-      if (b.dataset.who === 'me' && !cfg.voicePrint) { $('settingsBtn').click(); setTimeout(() => { $('enrollInfo').textContent = 'Para reconocerte, primero pulsa «Registrar mi voz» y habla 20 segundos.'; $('enrollBtn').focus(); }, 600); return; }
-      cfg = await window.jmc.setConfig({ onlyMyVoice: b.dataset.who === 'me' }); renderHome();
-    }; });
+    $('whoBtn').onclick = () => setWho(onlyMe() ? 'any' : 'me');
+    $('otherVoiceOk').onclick = () => setWho('any');
+    document.querySelectorAll('[data-who]').forEach(b => { b.onclick = () => setWho(b.dataset.who); });
+    async function setWho(who) {
+      if (who === 'me' && !cfg.voicePrint) { $('settingsBtn').click(); setTimeout(() => { $('enrollInfo').textContent = 'Para reconocerte, primero pulsa «Registrar mi voz» y habla 20 segundos.'; $('enrollBtn').focus(); }, 600); return; }
+      cfg = await window.jmc.setConfig({ onlyMyVoice: who === 'me' }); renderHome();
+    }
     $('setupNext').onclick = next;
     $('setupBack').onclick = () => show(step - 1);
     $('setupClose').onclick = () => $('setup').close();

@@ -144,7 +144,7 @@ function onContMessage(m) {
   if (m.type === 'Info') { window.jmc.log('MIVOZ ' + m.text); return; }
   if (m.type === 'NonSpeech') return contPassLaugh(m);
   if (m.type === 'NonSpeechSkip') { window.jmc.log(`MIVOZ sonido sin palabras no pasó (${m.secs}s, ${m.db} dB, parecido ${m.score}) [${m.text}]`); return; }
-  if (m.type === 'NotMe') { window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}${m.other !== undefined ? ', parecido a otra voz ' + m.other : ''}) [${m.text}]`); return; }
+  if (m.type === 'NotMe') { noteOtherVoice(m.text); window.jmc.log(`MIVOZ otra voz, no traduzco (${m.score}${m.other !== undefined ? ', parecido a otra voz ' + m.other : ''}) [${m.text}]`); return; }
   if (m.type === 'UtteranceEnd') return contSend(cont.chunker.flush());
   if (m.type !== 'Results') return;
   let text = (m.channel?.alternatives?.[0]?.transcript || '').trim();
@@ -179,7 +179,8 @@ function contSend(text, lang = '') { // lang: solo en «Responder por mí», el 
   // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
   if (cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
     const cut = dropOverlap(cont.lastEs, text);
-    if (cut !== text) { window.jmc.log(`MIVOZ trozo repetido quitado [${text}] → [${cut}]`); text = cut; if (!text.trim()) return; }
+    // Si lo repetiste a propósito (la misma frase entera, segundos después), se dice otra vez.
+    if (cut !== text && !(Date.now() - cont.lastEsAt > 3000 && !cut.trim())) { window.jmc.log(`MIVOZ trozo repetido quitado [${text}] → [${cut}]`); text = cut; if (!text.trim()) return; }
   }
   cont.lastEs = text; cont.lastEsAt = Date.now();
   if (!raw && looksEnglish(text)) { if (window.trackSpeech) window.trackSpeech('mine', text); window.jmc.log(`MIVOZ ingles omitido [${text}]`); return; }
