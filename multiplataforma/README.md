@@ -22,7 +22,7 @@ Ventana flotante para entrevistas en inglés:
 La primera vez, una guía de tres pasos pide las claves, revisa el micrófono virtual y prueba la voz.
 
 - **Sale en inglés:** quien habla en español se oye en inglés, con la voz clonada de la cuenta de ElevenLabs.
-- **Sale en español:** se oye lo mismo que se dice, con esa voz y conservando la emoción, el ritmo y la risa (conversión de voz a voz de ElevenLabs, sin pasar por texto). En **⋯ → Comparar voces en español** grabas una frase, la escuchas con cada método y eliges. ElevenLabs cobra ~1000 créditos por minuto de audio.
+- **Sale en español:** se oye lo mismo que se dice, con esa voz y siguiendo el ritmo y el entusiasmo de quien habla. Por defecto lee el texto con tu voz (empieza en ~0.3 s; en la comparación fue lo que mejor sonó). En **⋯ → Comparar voces en español** grabas una frase, la escuchas con cada método y eliges. ElevenLabs cobra ~1000 créditos por minuto de audio.
 - **Español + «Solo yo»:** sale tu voz real, sin convertir y sin demora. Si alguien habla en inglés, se pasa al español.
 - **Cualquiera / Solo yo:** se cambia en cualquier momento, también mientras hablas. «Solo yo» ignora otras voces (pide registrar tu voz 20 s) y avisa si descartó alguna. Con «Cualquiera», avisen en la reunión quién está hablando.
 - La clave de ElevenLabs permite usar esa voz: compártela solo con quien autorices.

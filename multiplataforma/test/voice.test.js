@@ -318,3 +318,19 @@ test('Voz a voz: usa la profesional solo si está entrenada para ese modelo; si 
   assert.deepStrictEqual([a.id, a.stsVoice], ['p', 'i']);
   assert.strictEqual(pickClonedVoice([inst, pro({ eleven_flash_v2_5: 'fine_tuned', eleven_multilingual_sts_v2: 'fine_tuned' })]).stsVoice, 'p');
 });
+
+test('Español: sigue el ritmo y el entusiasmo de quien habla', () => {
+  const { speechStyle } = require('../renderer/transcript');
+  const tone = (secs, f) => { let ph = 0; return Int16Array.from({ length: 16000 * secs }, (_, i) => { ph += 2 * Math.PI * f(i / 16000) / 16000; return 9000 * (Math.sin(ph) + 0.4 * Math.sin(2 * ph)); }); };
+  const flat = tone(3, () => 130), wide = tone(3, t => 260 * 2 ** (Math.sin(t * 5) * 0.4)); // plano · sube y baja mucho (voz aguda)
+  const t45 = 'a'.repeat(45);
+  const a = speechStyle(flat, t45, 15), b = speechStyle(wide, t45, 15);
+  assert.ok(a.lively < 0.15 && b.lively > 0.6, JSON.stringify([a, b]));
+  assert.ok(Math.abs(a.speed - 1) < 0.05);
+  assert.strictEqual(speechStyle(flat, 'a'.repeat(70), 15).speed, 1.15);
+  assert.strictEqual(speechStyle(flat, 'a'.repeat(25), 15).speed, 0.85);
+  const { stabilityFor } = require('../tts');
+  assert.deepStrictEqual([0.1, 0.4, 0.7, 1].map(stabilityFor), [0.6, 0.6, 0.49, 0.38], 'normal = la voz elegida, sin cambios');
+  const r = JSON.parse(require('../tts').buildElevenRequest({ elevenKey: 'k', ttsLang: 'es', voiceStability: 0.4, voiceSpeed: 1.1 }, 'hola').init.body);
+  assert.deepStrictEqual([r.voice_settings.stability, r.voice_settings.speed, r.language_code], [0.4, 1.1, 'es']);
+});

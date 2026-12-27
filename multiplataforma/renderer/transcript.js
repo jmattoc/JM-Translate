@@ -244,4 +244,37 @@ function classifyInterruption(text) {
   return 'no';
 }
 
-if (typeof module !== 'undefined') module.exports = { classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/**
+ * Cómo habló la persona → cómo debe sonar la voz en español.
+ * speed: su ritmo (letras por segundo de voz, sin las pausas) comparado con el ritmo natural de la voz clonada (ref).
+ * lively: 0 = plano o serio, 1 = muy entusiasta; sale de cuánto sube y baja el tono, más «¡!» y la risa.
+ */
+function speechStyle(pcm, text, ref = 15, laughing = false) {
+  const D = 2, R = 8000, N = 320, x = new Float32Array(Math.floor(pcm.length / D));
+  for (let i = 0; i < x.length; i++) x[i] = pcm[i * D] / 32768;
+  const hop = 160, rms = [];
+  for (let o = 0; o + N <= x.length; o += hop) { let e = 0; for (let i = o; i < o + N; i++) e += x[i] * x[i]; rms.push(Math.sqrt(e / N)); }
+  const loud = Math.max(1e-6, ...rms), on = rms.map(v => v > loud * 0.12), secs = on.filter(Boolean).length * hop / R, notes = [];
+  for (let f = 0; f < rms.length; f += 2) {
+    if (!on[f]) continue;
+    const o = f * hop; let best = 0, lag = 0;
+    for (let l = 18; l <= 107; l++) { // 75 a 450 Hz: de un hombre a una niña
+      let a = 0, b = 0, c = 0;
+      for (let i = o; i + l < o + N; i += 2) { a += x[i] * x[i + l]; b += x[i] * x[i]; c += x[i + l] * x[i + l]; }
+      const r = a / Math.sqrt(b * c + 1e-12); if (r > best + 0.02) { best = r; lag = l; }
+    }
+    if (best > 0.6) notes.push(12 * Math.log2(R / lag));
+  }
+  const letters = (String(text || '').match(/\p{L}|\p{N}/gu) || []).length;
+  const speed = secs > 0.6 && letters > 8 ? Math.min(1.15, Math.max(0.85, letters / secs / ref)) : 1;
+  let lively = 0.4;
+  if (notes.length > 8) {
+    const s = [...notes].sort((a, b) => a - b), q = p => s[Math.floor((s.length - 1) * p)]; // del 10 al 90 %: los errores de tono no cuentan
+    lively = Math.min(1, Math.max(0, (q(0.9) - q(0.1) - 3) / 8));
+  }
+  if (/[¡!]/.test(text)) lively = Math.min(1, lively + 0.2);
+  if (laughing) lively = 1;
+  return { speed: Math.round(speed * 100) / 100, lively: Math.round(lively * 100) / 100, letters };
+}
+
+if (typeof module !== 'undefined') module.exports = { speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };

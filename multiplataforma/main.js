@@ -28,7 +28,8 @@ const DEFAULTS = {
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
   esLive: false,             // experimental: en español, por pedazos mientras hablan. Apagado: con trozos tan cortos salía con acento raro
-  esMethod: null,            // cómo se convierte la voz en español: lo eliges en «Comparar voces» ({ kind, model, voice })
+  esMethod: null,            // sin elegir = leer el texto con tu voz (lo que mejor sonó, 0.3 s).
+                             // cómo se convierte la voz en español: lo eliges en «Comparar voces» ({ kind, model, voice })
   esNatural: true,           // en español: voz a voz (conserva emoción, ritmo y risa); si falla, se lee el texto
   voiceLang: 'en',           // en qué idioma sale tu voz: 'en' (se traduce) o 'es' (lo que se dice, con tu voz)
   setupSkipMic: false,       // en la guía inicial eligió seguir sin micrófono virtual
@@ -499,10 +500,12 @@ app.whenReady().then(() => {
     const jobs = [];
     // Salida en español: se dice lo mismo, con tu voz. Si quien habla lo dijo en inglés, primero se pasa al español.
     if ((opts.lang || cfg.voiceLang) === 'es') {
-      const rawCfg = { ...cfg, ttsLang: 'es', ...(opts.speed ? { voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : {}), ...(opts.tone && tts.VOICE_TONES[opts.tone] ? { voiceTone2: opts.tone } : {}) };
+      const chosen = cfg.esMethod && cfg.esMethod.kind === 'tts' ? { elevenModel: cfg.esMethod.model, elevenVoiceId: cfg.esMethod.voice, elevenVoicePro: cfg.esMethod.voice === cfg.elevenVoiceId && cfg.elevenVoicePro } : {};
+      const rawCfg = { ...cfg, ...chosen, ttsLang: 'es', ...(opts.speed ? { voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : {}), ...(opts.tone && tts.VOICE_TONES[opts.tone] ? { voiceTone2: opts.tone } : {}), ...(opts.es ? { voiceSpeed: Math.min(1.2, Math.max(0.8, opts.es.speed * (cfg.voiceSpeed || 1))), voiceStability: tts.stabilityFor(opts.es.lively) } : {}) };
       try { spanish = await toSpanish(spanish); } catch (err) { return { error: err.message, segs: 0 }; }
       send('voice:seg', { seg: 0, en: spanish });
-      try { await tts.synthesizeStream(rawCfg, spanish, u => { if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm, prevText: opts.prevText || '' }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1 }; }
+      let bytes = 0;
+      try { await tts.synthesizeStream(rawCfg, spanish, u => { bytes += u.length; if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm, prevText: opts.prevText || '' }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1, secs: opts.pcm ? bytes / 48000 : 0 }; }
       catch (err) { send('voice:segEnd', { seg: 0, error: err.message }); return { error: err.message, segs: 1 }; }
     }
     let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;

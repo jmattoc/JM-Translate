@@ -170,7 +170,7 @@ function onContMessage(m) {
     if (m.me === false) return; // lo que va hablando no es tu voz: no se adelanta nada
     if (cfg.voiceLang === 'es') {
       // En español no se corta a media idea: si la frase es larga, sale por partes en las comas y los puntos.
-      if (m.guess) { contGuess(text); return; }
+      if (m.guess) { contStyle(m, text); contGuess(text); return; }
       const part = cont.early.clause(text);
       if (part) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + part : part); }
       return;
@@ -179,6 +179,10 @@ function onContMessage(m) {
     const early = cont.early.interim(text);
     if (early) { clearTimeout(cont.timer); const before = cont.chunker.flush(); contSend(before ? before + ' ' + early : early); }
     return;
+  }
+  if (cfg.voiceLang === 'es') {
+    if (backgroundNoise(text, m.prosody)) { cont.early.reset(); window.jmc.log(`MIVOZ ruido omitido (${m.prosody.db} dB) [${text}]`); $('voiceInterim').textContent = ''; return; }
+    if (!m.guessOk) contStyle(m, text);
   }
   text = cont.early.final(text);
   if (!text) return;
@@ -190,7 +194,7 @@ function onContMessage(m) {
 }
 
 // ── Español natural: voz a voz. Cada tramo de audio se convierte entero a tu voz, con su emoción, su ritmo y su risa. ──
-const contNatural = () => cfg.voiceLang === 'es' && cfg.esNatural !== false && (cfg.ttsProvider || 'elevenlabs') === 'elevenlabs';
+const contNatural = () => cfg.voiceLang === 'es' && !!cfg.esMethod && cfg.esMethod.kind === 'sts' && cfg.esNatural !== false && (cfg.ttsProvider || 'elevenlabs') === 'elevenlabs';
 const ES_SHORT = /[áéíóúñ¿¡]|\b(hola|si|no|ya|gracias|bueno|listo|claro|vale|chau|adios|oye|mira|espera|dale|perfecto|ok|okay)\b/i;
 /** Ruido de fondo que el reconocedor escribe como «Yeah», «True», «Thank you»: corto, bajito y sin nada de español. */
 function backgroundNoise(text, p) { return !!p && p.db < -30 && text.split(/\s+/).length <= 3 && !isSpanishText(text) && !ES_SHORT.test(text); }
@@ -290,6 +294,12 @@ function contLaughEs(m) {
   voice.queue = voice.queue.then(async () => { const seg = await waitSeg(job, 0); if (seg && gen === cont.gen) await feedSeg(seg, gen, () => {}); streamJobs.delete(id); });
 }
 
+/** El ritmo y el entusiasmo de quien habla pasan a la voz en español, cambiando de a poco entre frases. */
+function contStyle(m, text) {
+  if (!m.pcm) return;
+  const s = speechStyle(m.pcm, text, cont.esRef || 15, !!m.laughing), p = cont.es || { speed: 1, lively: 0.4 };
+  cont.es = { speed: Math.round((p.speed * 0.35 + s.speed * 0.65) * 100) / 100, lively: Math.round((p.lively * 0.35 + s.lively * 0.65) * 100) / 100 };
+}
 /** Pide ya la voz de lo que parece el final de la frase. Suena solo si la frase termina exactamente así. */
 function contGuess(text) {
   if (!voice.on || voice.muted || !cont.player) return;
@@ -302,7 +312,7 @@ function contGuess(text) {
   streamJobs.set(id, job);
   const prevText = Date.now() - cont.prevAt < 8000 && cont.prevEn ? cont.prevEn.split(/\s+/).slice(-40).join(' ') : '';
   cont.guess = { text: full, id, job, at: Date.now() };
-  window.jmc.voiceSpeakStream(id, full, [], { pcm: true, lang: 'es', prevText, speed: cont.lastSpeed || 1, tone: cfg.voiceTone2 || 'calm' })
+  window.jmc.voiceSpeakStream(id, full, [], { pcm: true, lang: 'es', prevText, es: cont.es })
     .catch(err => ({ error: err.message })).then(r => { job.result = r; job.finished = true; job.notify(); });
 }
 /** ¿Ya se había pedido esta misma frase? (se ignoran mayúsculas y puntuación) */
@@ -358,7 +368,7 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
   const id = ahead ? ahead.id : ++streamSeq;
   const job = ahead ? ahead.job : { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   if (!ahead) streamJobs.set(id, job);
-  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  if (!ahead) window.jmc.voiceSpeakStream(id, text, context, { pcm: true, lang: outLang, es: raw ? (auto ? { speed: 1, lively: 0.4 } : cont.es) : undefined, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {
@@ -386,16 +396,18 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
     cont.prevEn = prev ? prev + ' ' + en : en;
     cont.prevAt = Date.now();
     voice.said.push(en);
+    if (raw && r.secs > 1) { const n = (en.match(/\p{L}|\p{N}/gu) || []).length, sp = (cont.es && cont.es.speed) || 1; cont.esRef = (cont.esRef || 15) * 0.7 + Math.min(22, Math.max(10, n / r.secs / sp)) * 0.3; } // aprende el ritmo natural de tu voz clonada
     const left = cont.player ? cont.player.backlog() : 0;
     setTimeout(() => line.done(), left * 1000);
     if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
-    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''}${r.how ? ', ' + r.how : ''}${cont.player ? `, cortes ${cont.player.gaps}, colchón ${Math.round(cont.player.lead * 1000)} ms` : ''}${ahead ? `, adelantado ${t0 - ahead.at} ms` : ''})`);
+    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''}${raw && cont.es ? `, ritmo ${cont.es.speed}, entusiasmo ${cont.es.lively}` : ''}${r.how ? ', ' + r.how : ''}${cont.player ? `, cortes ${cont.player.gaps}, colchón ${Math.round(cont.player.lead * 1000)} ms` : ''}${ahead ? `, adelantado ${t0 - ahead.at} ms` : ''})`);
   });
 }
 
 /** Te reíste (o «mmm», «ah»): pasa tu audio real, sin traducir, en la misma cola que tu voz en inglés. */
 function contPassLaugh(m) {
   if (cfg.voicePassLaugh === false || !voice.on || !cont.player || !m.pcm) return;
+  if (cfg.voiceLang === 'es' && !(cfg.onlyMyVoice !== false && cfg.voicePrint)) return; // habla cualquiera: su risa real saldría con otra voz
   // Sin audífonos, la risa del otro sale por tus parlantes y entra a tu micrófono: si el otro habló hace un instante, no se pasa.
   if (Date.now() - (cont.otherAt || 0) < 1200) { window.jmc.log(`MIVOZ risa omitida (el otro estaba hablando) ${m.secs}s`); return; }
   // Te reíste después de hablar: la risa va justo detrás de tu frase traducida.

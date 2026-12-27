@@ -24,6 +24,8 @@ const VOICE_TONES = {
   expressive: { stability: 0.45, similarity_boost: 0.85, style: 0.2, use_speaker_boost: true },
 };
 
+/** Entusiasmo (0 a 1) → estabilidad. Hablando normal queda igual que la voz que elegiste (0.6); con alegría o fuerza, más expresiva. */
+const stabilityFor = lively => Math.round((0.6 - 0.22 * Math.max(0, (lively - 0.4) / 0.6)) * 100) / 100;
 function buildElevenRequest(cfg, text, opts = {}) {
   const voice = cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE;
   const model = cfg.elevenModel || 'eleven_flash_v2_5';
@@ -40,7 +42,7 @@ function buildElevenRequest(cfg, text, opts = {}) {
         ...(model === 'eleven_multilingual_v2' ? {} : { language_code: cfg.ttsLang || 'en' }), // ese modelo detecta el idioma solo
         // Lo que tu voz acaba de decir: así la entonación continúa en vez de arrancar cada pedazo como frase nueva.
         ...(opts.prevText ? { previous_text: String(opts.prevText).slice(-500) } : {}),
-        voice_settings: { ...(VOICE_TONES[cfg.voiceTone2] || VOICE_TONES.calm), speed: cfg.voiceSpeed || 1.0 },
+        voice_settings: { ...(VOICE_TONES[cfg.voiceTone2] || VOICE_TONES.calm), ...(cfg.voiceStability ? { stability: cfg.voiceStability } : {}), speed: cfg.voiceSpeed || 1.0 },
       }),
     },
   };
@@ -235,4 +237,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, buildConvertRequest, convertStream, STS_MODELS, cloneVoice, findClonedVoice, checkKey, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { stabilityFor, VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, buildConvertRequest, convertStream, STS_MODELS, cloneVoice, findClonedVoice, checkKey, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
