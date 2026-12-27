@@ -431,8 +431,8 @@ async function startVoiceNow() {
     // En español natural se convierte tu audio tal cual: los filtros del navegador (ruido, volumen, eco) lo vuelven metálico.
     // La cancelación de eco queda solo si escuchas por parlantes.
     const natural = contOn() && contNatural(), headset = await usingHeadphones();
-    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !(natural && headset), noiseSuppression: !natural, autoGainControl: !natural } });
-    voice.captureNatural = natural;
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !(natural && headset), noiseSuppression: !natural, autoGainControl: true } }); // el volumen automático sí: sin él la voz llegaba bajísima y se convertía mal
+    voice.captureNatural = natural; voice.captureDirect = directEs();
     window.jmc.log(`MIVOZ micrófono ${natural ? 'sin filtros' : 'con filtros'}${headset ? ', audífonos' : ', parlantes'}`);
   } catch (err) {
     window.jmc.voiceStop();
@@ -442,7 +442,9 @@ async function startVoiceNow() {
   await voice.ctx.audioWorklet.addModule('pcm-worklet.js');
   const node = new AudioWorkletNode(voice.ctx, 'pcm-worklet');
   voice.ctx.createMediaStreamSource(voice.stream).connect(node);
+  if (directEs()) await directStart();
   node.port.onmessage = e => {
+    if (voice.direct) { if (!voice.muted) window.jmc.voiceAudio(e.data); return; } // tu voz ya pasa tal cual; esto es solo para el texto y «Oye Jarvis»
     // Si te escuchas por parlantes, no tomar tu propia voz en inglés como si hablaras tú.
     if (voice.playing && cfg.voiceMonitor && !contOn()) return; // en modo continuo sigues hablando mientras suena tu inglés
     if (voice.muted) return; // «Callar mi voz»: no se escucha ni se envía nada
@@ -479,6 +481,19 @@ async function startVoiceNow() {
     cfg.voiceOutput ? (voice.sysmic ? '🟢 Habla, te escuchan' : `🟢 Habla. En la reunión elige el micrófono «${outName}»`) : '🟠 Habla: suena por tus parlantes, la reunión aún no te escucha');
 }
 
+// Español + «Solo yo»: no hay nada que traducir ni que cambiar. Tu voz real va directo al micrófono virtual, sin demora.
+const directEs = () => cfg.voiceLang === 'es' && cfg.onlyMyVoice !== false && !!cfg.voicePrint && !!cfg.voiceOutput;
+async function directStart() {
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  try { await ctx.setSinkId(cfg.voiceOutput); } catch (err) { ctx.close(); window.jmc.log('MIVOZ directo: ' + err.message); return; }
+  const gain = ctx.createGain(); gain.gain.value = voice.muted ? 0 : 1;
+  ctx.createMediaStreamSource(voice.stream).connect(gain).connect(ctx.destination);
+  await ctx.resume();
+  voice.direct = { ctx, gain };
+  window.jmc.log('MIVOZ directo: tu voz real, sin convertir');
+}
+function directStop() { if (voice.direct) { voice.direct.ctx.close().catch(() => {}); voice.direct = null; } }
+
 async function usingHeadphones() {
   try {
     const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === 'default');
@@ -504,6 +519,7 @@ async function stopVoice() {
   voice.joiner.flush(); // al pausar no se envía una frase a medias
   voice.on = false;
   contStop();
+  directStop();
   setTalking(false);
   $('pttBtn').classList.add('hidden');
   stopRecording().catch(err => window.jmc.log('MIVOZ grabación error ' + err.message));

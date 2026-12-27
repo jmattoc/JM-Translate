@@ -42,7 +42,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     document.body.classList.toggle('has-talk', !!$('lines').firstElementChild);
     document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang())));
     document.querySelectorAll('[data-who]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.who === 'me') === onlyMe())));
-    $('homeWhoNote').textContent = onlyMe() ? 'Si habla otra persona cerca, se ignora.' : 'Quien hable por esta computadora saldrá con tu voz. Avisen en la reunión quién está hablando.';
+    $('homeWhoNote').textContent = onlyMe() ? (lang() === 'es' ? 'Sale tu voz real, al instante y sin cambios.' : 'Si habla otra persona cerca, se ignora.') : 'Quien hable por esta computadora saldrá con tu voz. Avisen en la reunión quién está hablando.';
     $('langBtn').textContent = '🔊 Sale en ' + LANG[lang()];
     $('meetBtn').textContent = voice.on ? '⏹ Terminar' : voice.starting ? 'Preparando…' : '▶ Empezar';
     $('meetBtn').classList.toggle('primary', !voice.on);
@@ -60,7 +60,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function setLang(l) {
     cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome(); contLiveSync();
-    if (voice.on && contOn() && contNatural() !== !!voice.captureNatural) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
+    if (voice.on && contOn() && (contNatural() !== !!voice.captureNatural || directEs() !== !!voice.captureDirect)) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
   }
 
   /** Un solo botón: enciende los subtítulos y tu voz, o apaga todo. */
@@ -79,6 +79,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.setMuted = on => {
     if (!voice.on) return;
     voice.muted = on;
+    if (voice.direct) voice.direct.gain.gain.value = on ? 0 : 1;
     if (on) { hushVoice(); voiceUi('🔇 Tu voz está callada: la reunión no te escucha.', 'error'); }
     else voiceUi('🟢 Habla con naturalidad.', 'live');
     renderHome();
@@ -91,6 +92,39 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     otherAt = [...otherAt.filter(t => Date.now() - t < 20000), Date.now()];
     if (otherAt.length >= 2 && !voice.muted) $('otherVoice').classList.remove('hidden');
   };
+
+  // ── Comparar voces ──
+  let cmpRec = null, cmpCtx = null;
+  const playPcm = (u8, rate) => {
+    if (cmpCtx) cmpCtx.close().catch(() => {});
+    cmpCtx = new AudioContext({ sampleRate: rate });
+    const s = new Int16Array(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength - (u8.byteLength % 2))), b = cmpCtx.createBuffer(1, s.length, rate), c = b.getChannelData(0);
+    for (let i = 0; i < s.length; i++) c[i] = s[i] / 32768;
+    const src = cmpCtx.createBufferSource(); src.buffer = b; src.connect(cmpCtx.destination); src.start();
+  };
+  async function compareRec() {
+    const btn = $('cmpRec'), msg = $('cmpMsg');
+    if (!cmpRec) {
+      if (voice.on) { await stopVoice(); renderHome(); }
+      try { cmpRec = await recordMic(); } catch (err) { msg.textContent = 'Micrófono: ' + friendly(err); return; }
+      btn.textContent = '⏹ Listo'; msg.textContent = 'Habla unos 8 segundos, con ganas.'; $('cmpList').textContent = ''; return;
+    }
+    const rec = cmpRec; cmpRec = null; btn.textContent = '🎙 Grabar otra vez'; btn.disabled = true;
+    try {
+      const buf = await rec.stop();
+      if (buf.byteLength < 16000 * 2 * 3) { msg.textContent = 'Muy corto: habla al menos 4 segundos.'; return; }
+      msg.textContent = 'Preparando las opciones…';
+      const pcm = levelPcm(new Int16Array(buf)), r = await window.jmc.compareRun(pcm);
+      msg.textContent = r.options.length ? 'Escucha cada una y elige la que más se parezca a ti.' : 'Ninguna opción respondió. Revisa la clave de ElevenLabs.';
+      const row = (label, play, pick) => { const d = document.createElement('div'); d.className = 'cmp-row'; const p = document.createElement('button'); p.type = 'button'; p.textContent = '▶ ' + label; p.onclick = play; d.append(p); if (pick) { const k = document.createElement('button'); k.type = 'button'; k.textContent = 'Usar esta'; k.onclick = pick; d.append(k); } $('cmpList').append(d); };
+      row('Tu grabación original', () => playPcm(new Uint8Array(pcm.buffer), 16000));
+      r.options.forEach((o, i) => row(`Opción ${i + 1} · ${(o.ms / 1000).toFixed(1)} s`, () => playPcm(o.pcm, 24000), async () => {
+        cfg = await window.jmc.setConfig({ esMethod: { kind: o.kind, model: o.model, voice: o.voice } });
+        window.jmc.log(`COMPARAR elegida: opción ${i + 1} ${o.kind} ${o.model}`); msg.textContent = `✅ Listo: el español usará la opción ${i + 1}.`;
+      }));
+    } catch (err) { msg.textContent = '⚠ ' + friendly(err); }
+    finally { btn.disabled = false; }
+  }
 
   // ── Guía inicial ──
   let step = 1;
@@ -144,6 +178,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('DOMContentLoaded', () => {
     $('meetBtn').onclick = $('homeStart').onclick = () => window.toggleMeeting();
     $('muteBtn').onclick = () => setMuted(!voice.muted);
+    $('compareBtn').onclick = () => $('compare').showModal();
+    $('cmpRec').onclick = compareRec;
+    $('cmpClose').onclick = () => $('compare').close();
+    window.jmc.onCompareStep(d => { $('cmpMsg').textContent = `Preparando las opciones… ${d.done} de ${d.total}`; });
     $('replayBtn').onclick = () => window.replayLast();
     $('langBtn').onclick = () => setLang(lang() === 'en' ? 'es' : 'en');
     $('homeListen').onclick = () => $('startBtn').click();
@@ -154,6 +192,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     async function setWho(who) {
       if (who === 'me' && !cfg.voicePrint) { $('settingsBtn').click(); setTimeout(() => { $('enrollInfo').textContent = 'Para reconocerte, primero pulsa «Registrar mi voz» y habla 20 segundos.'; $('enrollBtn').focus(); }, 600); return; }
       cfg = await window.jmc.setConfig({ onlyMyVoice: who === 'me' }); renderHome(); contLiveSync();
+      if (voice.on && contOn() && directEs() !== !!voice.captureDirect) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); }
     }
     $('setupNext').onclick = next;
     $('setupBack').onclick = () => show(step - 1);

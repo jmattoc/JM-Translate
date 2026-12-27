@@ -45,6 +45,8 @@ contextBridge.exposeInMainWorld('jmc', {
   onVoice: cb => ipcRenderer.on('voice:message', (_e, m) => cb(m)),
   voiceSpeak: (spanish, context) => ipcRenderer.invoke('voice:speak', spanish, context),
   voiceSpeakStream: (id, spanish, context, opts) => ipcRenderer.invoke('voice:speakStream', id, spanish, context, opts),
+  compareRun: buf => ipcRenderer.invoke('compare:run', buf),
+  onCompareStep: cb => ipcRenderer.on('compare:step', (_e, d) => cb(d)),
   voiceLive: on => ipcRenderer.send('voice:live', on),
   voiceConvert: (id, buf, text, live) => ipcRenderer.invoke('voice:convert', id, buf, text, live),
   voiceSayEs: (id, text) => ipcRenderer.invoke('voice:sayEs', id, text),

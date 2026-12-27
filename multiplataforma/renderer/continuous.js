@@ -147,6 +147,11 @@ function contStop() {
 
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
+  if (voice.direct) { // tu voz ya salió tal cual: aquí solo se escribe lo que dijiste
+    const t = m.type === 'Results' && m.is_final ? (m.channel?.alternatives?.[0]?.transcript || '').trim() : '';
+    if (t && !(window.kbIntercept && !window.kbIntercept(t))) { addVoiceLine(t, t, 0, 'Tú', true).done(); if (window.kbHear) window.kbHear('me', t); }
+    return;
+  }
   if (m.type === 'Info') { window.jmc.log('MIVOZ ' + m.text); return; }
   if (m.type === 'Live') return contLive(m);
   if (m.type === 'NonSpeech') return contNatural() ? contLaughEs(m) : contPassLaugh(m);
@@ -189,7 +194,15 @@ const contNatural = () => cfg.voiceLang === 'es' && cfg.esNatural !== false && (
 const ES_SHORT = /[áéíóúñ¿¡]|\b(hola|si|no|ya|gracias|bueno|listo|claro|vale|chau|adios|oye|mira|espera|dale|perfecto|ok|okay)\b/i;
 /** Ruido de fondo que el reconocedor escribe como «Yeah», «True», «Thank you»: corto, bajito y sin nada de español. */
 function backgroundNoise(text, p) { return !!p && p.db < -30 && text.split(/\s+/).length <= 3 && !isSpanishText(text) && !ES_SHORT.test(text); }
+/** Volumen parejo antes de convertir: con la voz muy baja, el resultado sale débil y con acento raro. */
+function levelPcm(pcm) {
+  let sum = 0, peak = 1, n = 0;
+  for (const v of pcm) { const a = Math.abs(v); if (a > peak) peak = a; if (a > 200) { sum += v * v; n++; } }
+  const g = Math.min(12, 30000 / peak, n ? 4200 / Math.sqrt(sum / n) : 1);
+  return g > 1.1 ? Int16Array.from(pcm, v => Math.round(v * g)) : pcm;
+}
 function convertJob(pcm, text, live = false) {
+  pcm = levelPcm(pcm);
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);

@@ -27,7 +27,8 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
-  esLive: true,              // en español, tu voz sale mientras hablas (con audífonos); si no, frase por frase
+  esLive: false,             // experimental: en español, por pedazos mientras hablan. Apagado: con trozos tan cortos salía con acento raro
+  esMethod: null,            // cómo se convierte la voz en español: lo eliges en «Comparar voces» ({ kind, model, voice })
   esNatural: true,           // en español: voz a voz (conserva emoción, ritmo y risa); si falla, se lee el texto
   voiceLang: 'en',           // en qué idioma sale tu voz: 'en' (se traduce) o 'es' (lo que se dice, con tu voz)
   setupSkipMic: false,       // en la guía inicial eligió seguir sin micrófono virtual
@@ -82,6 +83,7 @@ let lastCaptureProblem = '';
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
   if (!cfg.micMigrated) { cfg.micMigrated = true; cfg.voiceAutoMic = false; }
+  if (!cfg.liveMigrated) { cfg.liveMigrated = true; cfg.esLive = false; }
   // Si no pegaste un perfil en Ajustes, se usa perfil.txt junto a la app (fuera de Git).
   if (!cfg.profile || !cfg.profile.trim()) {
     try { cfg.profile = fs.readFileSync(path.join(__dirname, 'perfil.txt'), 'utf8'); } catch { /* sin perfil */ }
@@ -439,6 +441,32 @@ app.whenReady().then(() => {
     }
     stsTiming = false;
   }
+  // «Comparar voces»: la misma frase por cada camino, para elegir de oído y no a ciegas.
+  const esCfg = m => (m.kind === 'sts' ? { ...cfg, stsModel: m.model, elevenStsVoice: m.voice, elevenInstantId: '' }
+    : { ...cfg, ttsLang: 'es', elevenModel: m.model, elevenVoiceId: m.voice, elevenVoicePro: false, elevenInstantId: '' });
+  ipcMain.handle('compare:run', async (e, buf) => {
+    await ensureClonedVoice();
+    const pcm = new Uint8Array(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength), ab = pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength);
+    const text = await engine.decode(MODELS_DIR, ab);
+    const inst = cfg.elevenInstantId || cfg.elevenVoiceId, pro = cfg.elevenVoicePro ? cfg.elevenVoiceId : '';
+    const [v1, v2] = tts.STS_MODELS;
+    const list = [{ kind: 'sts', model: v1, voice: inst }, pro && { kind: 'sts', model: v1, voice: pro }, { kind: 'sts', model: v2, voice: inst }, pro && { kind: 'sts', model: v2, voice: pro },
+      { kind: 'tts', model: 'eleven_flash_v2_5', voice: pro || inst }, { kind: 'tts', model: 'eleven_multilingual_v2', voice: inst }, { kind: 'tts', model: 'eleven_v4', voice: inst }].filter(Boolean);
+    const out = [];
+    for (const m of list) {
+      const t0 = Date.now(), parts = []; let ms = 0;
+      const on = u => { if (!ms) ms = Date.now() - t0; parts.push(Buffer.from(u)); };
+      try {
+        if (m.kind === 'sts') await tts.convertStream(esCfg(m), pcm, on);
+        else if (text) await tts.synthesizeStream(esCfg(m), text, on, { pcm: true });
+        if (!parts.length) throw new Error('sin audio');
+        out.push({ ...m, ms, pcm: new Uint8Array(Buffer.concat(parts)) });
+        logLine(`COMPARAR ${m.kind} ${m.model} ${m.voice === pro ? 'profesional' : 'instantáneo'}: ${ms} ms`);
+      } catch (err) { logLine(`COMPARAR ${m.kind} ${m.model} ${m.voice === pro ? 'profesional' : 'instantáneo'}: no disponible (${err.message})`); }
+      if (!e.sender.isDestroyed()) e.sender.send('compare:step', { done: list.indexOf(m) + 1, total: list.length });
+    }
+    return { text, options: out };
+  });
   // En español, voz a voz: el audio de quien habla sale con la voz clonada. Si falla, se lee el texto con la misma voz.
   ipcMain.handle('voice:convert', async (e, id, buf, text, live) => {
     const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
@@ -448,7 +476,9 @@ app.whenReady().then(() => {
     try {
       await ensureClonedVoice();
       const pcm = new Uint8Array(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength);
-      try { await tts.convertStream(cfg, pcm, out); if (!live) setTimeout(() => pickStsModel(pcm), 3000); }
+      const how1 = !live && cfg.esMethod;
+      if (how1 && how1.kind === 'tts' && /\p{L}{2}/u.test(text)) { how = how1.model; await tts.synthesizeStream(esCfg(how1), text, out, { pcm: true }); send('voice:segEnd', { seg: 0 }); return { en: text, msAi: 0, msFirstAudio: first, segs: 1, how }; }
+      try { await tts.convertStream(how1 && how1.kind === 'sts' ? esCfg(how1) : cfg, pcm, out); if (!live && !how1) setTimeout(() => pickStsModel(pcm), 3000); }
       catch (err) {
         logLine('MIVOZ voz a voz falló: ' + err.message);
         if (live || first || !/\p{L}{2}/u.test(text)) throw err; // ya había empezado a sonar, o era una risa: no se repite

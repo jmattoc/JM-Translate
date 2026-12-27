@@ -23,6 +23,7 @@
     <button id="suggestBtn" title="Sugerencias de respuesta por IA: actívalo cuando las quieras">💡 Sugerirme respuestas</button>
     <button id="screenBtn" title="El copiloto usa lo que se comparte (Jira, diagrama, código) por 3 minutos (Cmd/Ctrl+Option+S)">📷 Usar lo que se ve en pantalla</button>
     <button id="sayBtn" title="Di en español lo que quieres responder y te lo paso a inglés (Cmd/Ctrl+Option+L)">🇪🇸 Dilo en español</button>
+    <button id="compareBtn" title="Graba una frase, escúchala con cada método y elige la que suene mejor">🎚 Comparar voces en español</button>
     <button id="replayBtn" title="Tu última frase, tal como salió, solo por tus audífonos">🔁 Oír cómo salió mi voz</button>
     <button id="meetingBtn" title="Modo reunión: revisa que todo esté listo y no guarda lo que se dice ni graba la conversación">🛡 Modo reunión privada</button>
     <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘 Historial y resumen</button>
@@ -103,6 +104,15 @@
     <menu><button id="setupClose" type="button">Ahora no</button><button id="setupBack" type="button">Atrás</button><button id="setupNext" type="button" class="primary">Continuar</button></menu>
   </dialog>
 
+  <dialog id="compare">
+    <h2>Comparar voces en español</h2>
+    <p class="note">Graba una frase. La escucharás con cada método y eliges la que más se parezca a ti. Usa unos 1000 créditos.</p>
+    <div class="row"><button id="cmpRec" type="button" class="primary">🎙 Grabar</button></div>
+    <p id="cmpMsg" class="setup-msg" role="status"></p>
+    <div id="cmpList"></div>
+    <menu><button id="cmpClose" type="button">Cerrar</button></menu>
+  </dialog>
+
   <dialog id="settings">
     <form method="dialog" id="settingsForm">
       <h2>Ajustes</h2>
@@ -132,7 +142,7 @@
         <select id="voiceSpeed"><option value="0.9">un poco lenta</option><option value="1">normal</option><option value="1.1">un poco rápida</option></select>
       </label>
       <label class="check"><input id="esNatural" type="checkbox"> <span><b>Español natural</b>: conserva la emoción, el ritmo y la risa de quien habla</span></label>
-      <label class="check"><input id="esLive" type="checkbox"> <span>Español en vivo: sale mientras hablas, sin esperar a que termines (con audífonos)</span></label>
+      <label class="check"><input id="esLive" type="checkbox"> <span>Español en vivo (experimental): más rápido, pero puede sonar con acento raro</span></label>
       <label class="check"><input id="voiceContinuous" type="checkbox"> <span>Modo continuo: traduce mientras hablo, sin pulsar nada</span></label>
       <label class="check"><input id="voiceBargeIn" type="checkbox"> <span>Callarme si la otra persona empieza a hablar</span></label>
       <label class="check"><input id="onlyMyVoice" type="checkbox"> <span>Traducir solo mi voz (primero regístrala arriba)</span></label>

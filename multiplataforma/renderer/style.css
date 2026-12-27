@@ -218,3 +218,6 @@ body.voice-mode .copilot { max-height: 32vh; }
 #setup .row { flex-wrap: wrap; }
 
 .other-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: #4a3a12; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+
+.cmp-row { display: flex; gap: 8px; margin: 6px 0; }
+.cmp-row button:first-child { flex: 1; text-align: left; }
