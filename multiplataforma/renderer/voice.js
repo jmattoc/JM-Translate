@@ -149,7 +149,8 @@ function onVoiceStream(ch, d) {
 async function waitSeg(job, i) {
   for (;;) {
     if (job.segs[i]) return job.segs[i];
-    if (job.finished) return null;
+    // El aviso final puede llegar antes que los últimos pedazos: si dijo que había más, se esperan (la frase no se pierde).
+    if (job.finished && !(job.result && job.result.segs > i)) return null;
     await new Promise(r => job.waiters.push(r));
   }
 }
