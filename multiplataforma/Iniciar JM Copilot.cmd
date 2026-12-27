@@ -19,8 +19,26 @@ if exist jm-translate\.git (
 )
 
 cd jm-translate\multiplataforma
-echo Instalando dependencias...
-call npm install --no-audit --no-fund || (echo Fallo la instalacion. & pause & exit /b 1)
+rem Solo instala si cambiaron las dependencias (antes corria npm install en cada arranque).
+set NEED=1
+if exist node_modules\electron\dist\electron.exe if exist node_modules\.jm-package.json (
+  fc /b package.json node_modules\.jm-package.json >nul 2>nul && set NEED=0
+)
+for /f "delims=" %%v in ('node -v') do set NODEV=%%v
+if exist node_modules\.jm-node (
+  set /p OLDV=<node_modules\.jm-node
+) else (
+  set OLDV=
+)
+if not "%OLDV%"=="%NODEV%" set NEED=1
+if "%NEED%"=="1" (
+  echo Instalando dependencias...
+  call npm install --no-audit --no-fund || (echo Fallo la instalacion. & pause & exit /b 1)
+  copy /y package.json node_modules\.jm-package.json >nul
+  echo %NODEV%>node_modules\.jm-node
+) else (
+  echo Dependencias al dia.
+)
 
 set M=models
 set P=sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8

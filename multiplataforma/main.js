@@ -91,6 +91,25 @@ function applyWindowSettings() {
   win.setAlwaysOnTop(!!cfg.alwaysOnTop, 'floating');
 }
 
+// El lanzador que abres está en tu carpeta Projects (fuera del repositorio) y era una copia vieja: se actualiza solo
+// con el del repositorio (guardando el anterior como .bak). Mac: «Iniciar JM Copilot.command»; Windows: «.cmd».
+function updateLauncher(log) {
+  try {
+    const name = process.platform === 'win32' ? 'Iniciar JM Copilot.cmd' : process.platform === 'darwin' ? 'Iniciar JM Copilot.command' : null;
+    if (!name) return;
+    const mine = path.join(__dirname, name), yours = path.join(require('os').homedir(), 'Projects', name);
+    if (!fs.existsSync(mine) || !fs.existsSync(yours)) return;
+    const a = fs.readFileSync(mine, 'utf8'), b = fs.readFileSync(yours, 'utf8');
+    if (a === b || !/JM Copilot/.test(b)) return;
+    fs.copyFileSync(yours, yours + '.bak');
+    const tmp = yours + '.nuevo';
+    fs.writeFileSync(tmp, a);
+    if (process.platform !== 'win32') fs.chmodSync(tmp, 0o755);
+    fs.renameSync(tmp, yours); // reemplazo de golpe: si el lanzador sigue abierto, no lee un archivo a medias
+    log('ARRANQUE lanzador actualizado (el anterior quedó como .bak)');
+  } catch (err) { log('ARRANQUE no pude actualizar el lanzador: ' + err.message); }
+}
+
 // ── «🧠 Lo que sé» en archivos (Mac, Windows y Linux por igual) ──
 const kbDefaultDir = () => path.join(app.getPath('documents'), 'JM Copilot', 'Conocimiento');
 const kbDir = () => cfg.kbDir || kbDefaultDir();
@@ -242,7 +261,9 @@ app.whenReady().then(() => {
   app.on('will-quit', killWorker);
 
   // Registro de prueba: solo si existe multiplataforma/debug.on. Queda en logs/ (fuera de Git) y no sale de tu computadora.
-  const debugOn = () => fs.existsSync(path.join(__dirname, 'debug.on'));
+  // Se revisa cada 5 s si existe debug.on (antes se miraba el disco en cada línea).
+  let debugFlag = fs.existsSync(path.join(__dirname, 'debug.on')), debugAt = Date.now(), logStream = null;
+  const debugOn = () => { if (Date.now() - debugAt > 5000) { debugAt = Date.now(); debugFlag = fs.existsSync(path.join(__dirname, 'debug.on')); } return debugFlag; };
   const logLine = line => {
     if (!debugOn()) return;
     // Modo reunión: no se guarda lo que se dice, solo tiempos y errores.
@@ -250,11 +271,14 @@ app.whenReady().then(() => {
       if (/^(OIDO|TRAD|PRONUNCIACION|PRACTICA)\b/.test(line)) return;
       line = line.replace(/\[[^\]]*\]/g, '[…]').replace(/=> [^(]*/, '=> … ');
     }
-    fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true });
-    fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
+    // Se escribe en segundo plano (antes cada línea frenaba un instante la app).
+    if (!logStream) { fs.mkdirSync(path.join(__dirname, 'logs'), { recursive: true }); logStream = fs.createWriteStream(path.join(__dirname, 'logs', 'session.log'), { flags: 'a' }); }
+    logStream.write(`${new Date().toISOString()} ${line}\n`);
   };
+  app.on('will-quit', () => { if (logStream) logStream.end(); });
   ipcMain.on('log', (_e, line) => logLine(line));
   kbLog = logLine;
+  updateLauncher(logLine);
   try { kbInit(); } catch (err) { logLine('BASE no pude abrir la carpeta de «Lo que sé»: ' + err.message); kbStore = kbStore || new KbStore(kbDefaultDir()); }
 
   // ── entrenador: transcribe tu grabación con un motor aparte (no interrumpe la escucha) ──

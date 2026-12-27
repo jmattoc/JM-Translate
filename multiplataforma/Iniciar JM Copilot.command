@@ -21,8 +21,14 @@ else
 fi
 
 cd jm-translate/multiplataforma || exit 1
-echo "Instalando dependencias…"
-npm install --no-audit --no-fund || { read -k1 "?Falló la instalación. Pulsa una tecla para cerrar…"; exit 1; }
+# Solo instala si cambiaron las dependencias (antes corría npm install en cada arranque: lento y gasta procesador).
+if [ -x node_modules/electron/dist/Electron.app/Contents/MacOS/Electron ] && cmp -s package.json node_modules/.jm-package.json && [ "$(cat node_modules/.jm-node 2>/dev/null)" = "$(node -v)" ]; then
+  echo "Dependencias al día."
+else
+  echo "Instalando dependencias…"
+  npm install --no-audit --no-fund || { read -k1 "?Falló la instalación. Pulsa una tecla para cerrar…"; exit 1; }
+  cp package.json node_modules/.jm-package.json; node -v > node_modules/.jm-node
+fi
 
 # Motor de voz local (gratis, sin internet durante la entrevista). Solo la primera vez: ~490 MB.
 M=models

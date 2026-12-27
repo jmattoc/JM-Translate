@@ -5,6 +5,11 @@
 //   {type:'UtteranceEnd'}                   ~1 s de silencio tras hablar: fin de turno
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+// Hilos por motor: hay hasta dos motores a la vez (la reunión y tu micrófono). Con 4 cada uno se peleaban el procesador.
+// Ahora depende de los núcleos: 8 núcleos → 2 hilos por motor (4 en total, la mitad), 12 o más → 4. Nunca menos de 2,
+// para no alargar la espera de cada frase.
+const STT_THREADS = Math.max(2, Math.min(4, Math.floor((os.cpus() || []).length / 3)));
 
 const RATE = 16000;
 const MODEL_DIR_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
@@ -48,7 +53,7 @@ function cosine(a, b) {
 /** Huella de voz: un vector por tramo de audio. Sirve para «Solo traducir mi voz». */
 class VoicePrint {
   constructor(modelsDir, sherpa = require('sherpa-onnx-node')) {
-    this.ex = new sherpa.SpeakerEmbeddingExtractor({ model: path.join(modelsDir, SPEAKER_MODEL), numThreads: 2, debug: false });
+    this.ex = new sherpa.SpeakerEmbeddingExtractor({ model: path.join(modelsDir, SPEAKER_MODEL), numThreads: 2, debug: false }); // con 1 hilo el chequeo de cada frase tardaba el doble
   }
   static ready(modelsDir) { return fs.existsSync(path.join(modelsDir, SPEAKER_MODEL)); }
   embed(samples) {
@@ -111,7 +116,7 @@ class LocalStt {
       modelConfig: {
         transducer: { encoder: p.encoder, decoder: p.decoder, joiner: p.joiner },
         tokens: p.tokens,
-        numThreads: 4,
+        numThreads: opts.threads || STT_THREADS,
         provider: 'cpu',
         modelType: 'nemo_transducer',
       },
@@ -167,7 +172,15 @@ class LocalStt {
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
       const text = this.decode(samples);
-      if (text) { const m = msg(text, false); const who = this.isMe(samples, false); if (who) Object.assign(m, who); m.prosody = prosody(samples, text); this.onMessage(m); }
+      if (text) {
+        const m = msg(text, false);
+        // La huella de voz se calcula una vez por frase (con ≥1 s de audio); antes se recalculaba en cada texto provisional.
+        if (!this.phraseWho && samples.length >= RATE) this.phraseWho = this.isMe(samples, false);
+        const who = this.phraseWho || (samples.length < RATE ? this.isMe(samples, false) : null);
+        if (who) Object.assign(m, who);
+        m.prosody = prosody(samples, text);
+        this.onMessage(m);
+      }
     }
     if (this.spoke && this.silence >= TURN_END_SILENCE) {
       this.spoke = false;
@@ -190,7 +203,10 @@ class LocalStt {
     W.since = 0;
     const win = W.buf.subarray(W.len - RATE, W.len);
     const db = prosody(win, '').db;
-    const L = db > -48 ? this.laugh.score(win) : 0;
+    const vadPeek = this.vadOn || 0;
+    // Mientras hablas claro (el filtro de voz lo marca como habla casi todo el tramo) no se corre el detector:
+    // una risa dentro de una frase ya la revisa el tramo de voz. Ahorra la mayor parte del trabajo del detector.
+    const L = db > -48 && vadPeek < RATE * 0.4 * 0.85 ? this.laugh.score(win) : 0;
     if (L >= 0.15 && Date.now() - W.logAt > 1500) { W.logAt = Date.now(); this.onMessage({ type: 'Info', text: `risa? ${Math.round(L * 100) / 100} (${db} dB, habla ${this.vad.isDetected() ? 'sí' : 'no'})` }); }
     const vadNow = this.vadOn || 0; this.vadOn = 0;
     if (L >= 0.3 && db > -45) {
@@ -217,7 +233,7 @@ class LocalStt {
     this.vad.flush();
     this.flushSegments();
     this.vad.reset();
-    this.speech = []; this.speechLen = 0; this.sinceInterim = 0; this.silence = 0; this.spoke = false;
+    this.speech = []; this.speechLen = 0; this.sinceInterim = 0; this.silence = 0; this.spoke = false; this.phraseWho = null;
     this.onMessage({ type: 'UtteranceEnd', forced: true });
   }
 
@@ -242,6 +258,7 @@ class LocalStt {
       this.vad.pop();
       this.speech = [];
       this.speechLen = 0;
+      this.phraseWho = null;
       this.sinceInterim = 0;
       this.interimCount = 0;
       const text = this.decode(seg.samples);
