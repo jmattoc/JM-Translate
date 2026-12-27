@@ -159,3 +159,7 @@ dialog input, dialog textarea { width: 100%; box-sizing: border-box; background:
 .kb-ctx button { border: 0; background: none; cursor: pointer; }
 .kb-ctx #kbNewCtx button { border: 1px solid rgba(127,127,127,.4); border-radius: 6px; padding: 3px 8px; }
 .kb-ctx-note { margin-top: 0; }
+.kb-folder { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: 12px; }
+.kb-folder code { display: inline-block; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; opacity: .8; }
+.kb-folder-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.kb-folder-btns button { border: 1px solid rgba(127,127,127,.4); border-radius: 6px; padding: 3px 8px; background: none; color: inherit; cursor: pointer; }

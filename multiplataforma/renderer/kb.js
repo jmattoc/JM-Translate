@@ -11,6 +11,11 @@ function kbUntil(scope, now = new Date()) {
 function kbActive(notes, now = Date.now()) { return (notes || []).filter(n => !n.until || n.until > now); }
 /** Notas que valen ahora: las del cliente activo + las de «General» (mismo orden que usa el proceso principal). */
 function kbVisible(notes, ctx = 'general', now = Date.now()) { return kbActive(notes, now).filter(n => [ctx || 'general', 'general'].includes(n.ctx || 'general')); }
+/** Id de cliente por nombre (igual que en los archivos): «Cálidda» → «calidda». */
+function kbCtxId(name) {
+  const id = String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return id || 'general';
+}
 /** Busca un contexto por nombre, sin importar mayúsculas ni tildes («calidda» = «Cálidda»). */
 function kbFindCtx(contexts, name) {
   const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
@@ -82,7 +87,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     el('kbBtn').title = `🧠 Lo que sé · contexto: ${ctxName()} (${notes.length} nota${notes.length === 1 ? '' : 's'}). Toca para ver, agregar o cambiar de cliente`;
   }
   const kbId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  async function kbSave(patch) { cfg = await window.jmc.setConfig(patch); kbRender(); }
+  async function kbSave(patch) {
+    try { cfg = await window.jmc.setConfig(patch); }
+    catch (err) { el('kbFolderInfo').textContent = '⚠ ' + err.message; window.jmc.log('BASE error al guardar ' + err.message); }
+    kbRender();
+  }
+  async function kbFolderRender() {
+    try {
+      const f = await window.jmc.kbFolder();
+      el('kbFolderPath').textContent = f.dir;
+      el('kbFolderPath').title = f.dir;
+      el('kbFolderInfo').textContent = f.isDefault ? 'Para tenerlas en todas tus computadoras, elige una carpeta dentro de Google Drive, OneDrive o Dropbox.' : '';
+    } catch { /* */ }
+  }
 
   function kbAdd() {
     const text = el('kbText').value.trim();
@@ -175,7 +192,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         window.jmc.log('JARVIS borró: ' + gone.text);
       } else if (r.action === 'context' && r.name) {
         let c = kbFindCtx(ctxList(), r.name);
-        if (!c) { c = { id: kbId(), name: String(r.name).trim().replace(/^./, x => x.toUpperCase()) }; await kbSave({ kbContexts: [...ctxList(), c] }); }
+        if (!c) { const nm = String(r.name).trim().replace(/^./, x => x.toUpperCase()); c = { id: kbCtxId(nm), name: nm }; await kbSave({ kbContexts: [...ctxList(), c] }); }
         await kbSave({ kbCtx: c.id });
         kbShow('🧠 Ahora estás en: ' + c.name, `${kbVisible(cfg.kbNotes, c.id).length} notas de ${c.name} y General`);
         if (typeof playDoneTone === 'function') playDoneTone();
@@ -226,7 +243,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!el('kb')) return;
     cfg = Object.keys(cfg || {}).length ? cfg : await window.jmc.getConfig();
     kbRender();
-    const open = () => { kbRender(); el('kb').showModal(); el('kbText').focus(); };
+    const open = () => { kbRender(); kbFolderRender(); el('kb').showModal(); el('kbText').focus(); };
     el('kbBtn').onclick = open;
     el('kbBadge').onclick = open;
     el('kbAddBtn').onclick = kbAdd;
@@ -242,7 +259,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const name = el('kbNewName').value.trim();
       if (!name) return el('kbNewName').focus();
       const found = kbFindCtx(ctxList(), name);
-      const c = found || { id: kbId(), name };
+      const c = found || { id: kbCtxId(name), name };
       el('kbNewCtx').classList.add('hidden');
       kbSave(found ? { kbCtx: c.id } : { kbContexts: [...ctxList(), c], kbCtx: c.id });
     };
@@ -255,8 +272,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     };
     el('kbWeb').onchange = () => kbSave({ kbWeb: el('kbWeb').checked });
     el('kbCloseBtn').onclick = () => el('kb').close();
+    el('kbFolderBtn').onclick = async () => {
+      const r = await window.jmc.kbChooseFolder();
+      if (r && r.changed) { cfg = { ...cfg, kbNotes: r.kbNotes, kbContexts: r.kbContexts, kbCtx: r.kbCtx }; kbRender(); }
+      kbFolderRender();
+    };
+    el('kbOpenBtn').onclick = () => window.jmc.kbOpenFolder();
+    // Cambió por fuera (otra computadora vía Drive/OneDrive, o editaste el archivo): se actualiza solo.
+    window.jmc.onKbChanged(d => { cfg = { ...cfg, ...d }; kbRender(); });
+    kbFolderRender();
     setInterval(() => { if (!el('kb').open) kbRender(); }, 60000); // las notas «solo hoy» se van solas
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { kbUntil, kbActive, kbVisible, kbFindCtx, kbUntilLabel, kbSplitWake };
+if (typeof module !== 'undefined') module.exports = { kbCtxId, kbUntil, kbActive, kbVisible, kbFindCtx, kbUntilLabel, kbSplitWake };

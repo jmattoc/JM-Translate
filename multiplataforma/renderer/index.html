@@ -154,6 +154,11 @@
     <label class="check"><input id="kbAutoAnswer" type="checkbox"> <span><b>🗣 Responder por mí</b> con mi voz, sin preguntarme. Solo usa lo que está aquí: si no lo sabe, se queda callado. Necesita «Mi voz» encendida.</span></label>
     <label class="check"><input id="kbLearn" type="checkbox"> <span>🎧 <b>Aprender de mis conversaciones</b>: anota solo decisiones, fechas y compromisos que se mencionen (aparecen con 🎧 para que los revises). No funciona en 🛡 Modo reunión.</span></label>
     <label class="check"><input id="kbWeb" type="checkbox"> <span>🌐 Cuando le pregunto a Jarvis, buscar en internet si mis notas no tienen la respuesta</span></label>
+    <div class="kb-folder">
+      <span>📁 Guardado en <code id="kbFolderPath"></code></span>
+      <span class="kb-folder-btns"><button id="kbOpenBtn" type="button" title="Abrir la carpeta (un archivo por cliente, se puede editar a mano)">Abrir</button><button id="kbFolderBtn" type="button">Cambiar carpeta…</button></span>
+    </div>
+    <p class="note" id="kbFolderInfo"></p>
     <menu><button id="kbCloseBtn" type="button" class="primary">Listo</button></menu>
   </dialog>
 

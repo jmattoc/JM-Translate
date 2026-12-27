@@ -1,5 +1,6 @@
 // JM Copilot: ventana flotante con subtítulos en español y copiloto de respuestas. Windows y Mac.
-const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut, utilityProcess, systemPreferences, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, session, desktopCapturer, globalShortcut, utilityProcess, systemPreferences, shell, dialog } = require('electron');
+const { KbStore, ctxIdOf } = require('./kbstore');
 const fs = require('fs');
 const path = require('path');
 const ai = require('./ai');
@@ -78,7 +79,9 @@ function loadConfig() {
 
 function saveConfig() {
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2));
+  // Las notas de «Lo que sé» viven en sus archivos (una carpeta, un archivo por cliente), no en la configuración.
+  const { kbNotes, kbContexts, ...rest } = cfg; void kbNotes; void kbContexts;
+  fs.writeFileSync(configPath(), JSON.stringify(rest, null, 2));
 }
 
 function applyWindowSettings() {
@@ -86,6 +89,49 @@ function applyWindowSettings() {
   // Windows: WDA_EXCLUDEFROMCAPTURE. Mac: sharingType = none (en macOS 15+ algunas apps igual la capturan).
   win.setContentProtection(!!cfg.hideFromCapture);
   win.setAlwaysOnTop(!!cfg.alwaysOnTop, 'floating');
+}
+
+// ── «🧠 Lo que sé» en archivos (Mac, Windows y Linux por igual) ──
+const kbDefaultDir = () => path.join(app.getPath('documents'), 'JM Copilot', 'Conocimiento');
+const kbDir = () => cfg.kbDir || kbDefaultDir();
+let kbStore = null;
+let kbLog = () => {}; // se conecta al registro de la app al arrancar
+function kbLoad() {
+  const r = kbStore.load();
+  cfg.kbNotes = r.notes;
+  cfg.kbContexts = r.contexts.map(({ id, name }) => ({ id, name }));
+  if (!cfg.kbContexts.some(c => c.id === cfg.kbCtx)) cfg.kbCtx = 'general';
+}
+function kbSave(contexts, notes) {
+  const r = kbStore.save(contexts, notes);
+  cfg.kbNotes = r.notes;
+  cfg.kbContexts = r.contexts.map(({ id, name }) => ({ id, name }));
+  if (r.merged) kbLog(`BASE ${r.merged} nota(s) llegaron de otra computadora o del archivo y se conservaron`);
+}
+function kbInit() {
+  const old = Array.isArray(cfg.kbNotes) ? cfg.kbNotes : [];
+  const oldCtx = Array.isArray(cfg.kbContexts) ? cfg.kbContexts : [];
+  const oldActive = cfg.kbCtx;
+  kbStore = new KbStore(kbDir());
+  kbLoad();
+  // Una sola vez: las notas que estaban en la configuración pasan a los archivos (con ids de cliente por nombre).
+  if (old.length && !fs.readdirSync(kbDir()).some(f => /\.md$/i.test(f))) {
+    const idMap = new Map(oldCtx.map(c => [c.id, c.id === 'general' ? 'general' : ctxIdOf(c.name)]));
+    const contexts = [{ id: 'general', name: 'General' }, ...oldCtx.filter(c => c.id !== 'general').map(c => ({ id: ctxIdOf(c.name), name: c.name }))];
+    kbSave(contexts, old.map(n => ({ ...n, ctx: idMap.get(n.ctx || 'general') || 'general' })));
+    if (idMap.has(oldActive)) cfg.kbCtx = idMap.get(oldActive);
+    kbLog(`BASE ${old.length} nota(s) pasadas a la carpeta ${kbDir()}`);
+  }
+  saveConfig();
+  // Revisa cada 8 s si cambió algo por fuera (Drive/OneDrive desde otra computadora, o lo editaste a mano).
+  setInterval(() => {
+    try {
+      if (!kbStore.changedOnDisk()) return;
+      kbLoad();
+      kbLog('BASE la carpeta cambió por fuera: notas recargadas');
+      if (win && !win.isDestroyed()) win.webContents.send('kb:changed', { kbNotes: cfg.kbNotes, kbContexts: cfg.kbContexts, kbCtx: cfg.kbCtx });
+    } catch (err) { kbLog('BASE no pude revisar la carpeta: ' + err.message); }
+  }, 8000);
 }
 
 function createWindow() {
@@ -152,6 +198,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle('config:get', () => cfg);
   ipcMain.handle('config:set', (_e, patch) => {
+    if (patch && (patch.kbNotes || patch.kbContexts) && kbStore) {
+      const { kbNotes, kbContexts, ...rest } = patch;
+      try { kbSave(kbContexts || cfg.kbContexts, kbNotes || cfg.kbNotes); } catch (err) { logLine('BASE no pude guardar: ' + err.message); throw new Error('No pude guardar en la carpeta de «Lo que sé»: ' + err.message); }
+      patch = rest;
+    }
     cfg = { ...cfg, ...patch };
     saveConfig();
     applyWindowSettings();
@@ -203,6 +254,8 @@ app.whenReady().then(() => {
     fs.appendFileSync(path.join(__dirname, 'logs', 'session.log'), `${new Date().toISOString()} ${line}\n`);
   };
   ipcMain.on('log', (_e, line) => logLine(line));
+  kbLog = logLine;
+  try { kbInit(); } catch (err) { logLine('BASE no pude abrir la carpeta de «Lo que sé»: ' + err.message); kbStore = kbStore || new KbStore(kbDefaultDir()); }
 
   // ── entrenador: transcribe tu grabación con un motor aparte (no interrumpe la escucha) ──
   let trainer = null;
@@ -548,6 +601,26 @@ app.whenReady().then(() => {
     return (cfg.kbNotes || []).filter(n => (!n.until || n.until > now) && [ctx, 'general'].includes(n.ctx || 'general')
       && (!strict || n.source !== 'meeting' || n.confirmed));
   };
+  ipcMain.handle('kb:folder', () => ({ dir: kbDir(), isDefault: !cfg.kbDir }));
+  ipcMain.handle('kb:openFolder', () => shell.openPath(kbDir()));
+  ipcMain.handle('kb:chooseFolder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Carpeta para «Lo que sé»', buttonLabel: 'Usar esta carpeta', defaultPath: kbDir(), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return { dir: kbDir(), changed: false };
+    const dir = r.filePaths[0];
+    // Lo que ya tienes se junta con lo que haya en la carpeta nueva (por ejemplo, desde tu otra computadora).
+    const mineCtx = cfg.kbContexts || [], mine = cfg.kbNotes || [];
+    const next = new KbStore(dir);
+    const there = next.load();
+    const ctxs = [...there.contexts.map(({ id, name }) => ({ id, name }))];
+    for (const c of mineCtx) if (!ctxs.some(x => x.id === c.id)) ctxs.push(c);
+    const ids = new Set(there.notes.map(n => n.id));
+    const notes = [...there.notes, ...mine.filter(n => !ids.has(n.id))];
+    kbStore = next; cfg.kbDir = dir;
+    kbSave(ctxs, notes);
+    saveConfig();
+    logLine('BASE carpeta cambiada a ' + dir);
+    return { dir, changed: true, kbNotes: cfg.kbNotes, kbContexts: cfg.kbContexts, kbCtx: cfg.kbCtx };
+  });
   ipcMain.handle('kb:answer', (_e, question, context, strict) => ai.answerFromKb(cfg, question, context, kbActiveNotes(!!strict)));
   ipcMain.handle('kb:command', (_e, command) => ai.jarvisCommand(cfg, command, kbActiveNotes(false), (cfg.kbContexts || []).map(c => c.name)));
   ipcMain.handle('kb:ask', (_e, question, context) => ai.jarvisAsk(cfg, question, kbActiveNotes(false), context));
