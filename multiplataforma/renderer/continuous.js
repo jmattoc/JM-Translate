@@ -385,6 +385,7 @@ function contRecord(f32) {
 window.onOtherSpeech = text => {
   if (!(window.isOwnVoiceEcho && window.isOwnVoiceEcho(text))) cont.otherAt = Date.now();
   if (!contOn() || !voice.on || !cont.player || cfg.voiceBargeIn === false) return;
+  if (contNatural()) return;                                // en español tu voz sale casi a la vez, como en una llamada normal: no se corta a mitad de frase
   if (cont.player.backlog() < 0.15) return;                 // no estás sonando: nada que cortar
   if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(text)) return; // es tu propia voz en inglés volviendo
   if (window.isEsEcho && window.isEsEcho(text)) return;            // es la voz en español de tus audífonos
