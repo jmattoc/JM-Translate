@@ -183,6 +183,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     showAnswer({ es: text || '' });
   }
   /** Lo que acabas de decir: si empieza (o sigue) una orden para Jarvis, se la queda y devuelve solo lo que sí se traduce. */
+  window.kbSplit = text => !!kb.cmd || !!kbSplitWake(text); // ¿es una orden para Jarvis? (no se adelanta su voz)
   window.kbIntercept = text => {
     if (kb.cmd && Date.now() - kb.cmd.last < 1800) { // sigues dictando la orden
       kb.cmd.parts.push(text); kb.cmd.last = Date.now();

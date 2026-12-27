@@ -27,6 +27,7 @@ const DEFAULTS = {
   copilot: true,
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
+  esNatural: true,           // en español: voz a voz (conserva emoción, ritmo y risa); si falla, se lee el texto
   voiceLang: 'en',           // en qué idioma sale tu voz: 'en' (se traduce) o 'es' (lo que se dice, con tu voz)
   setupSkipMic: false,       // en la guía inicial eligió seguir sin micrófono virtual
   phone: false,              // teleprompter en el celular (misma wifi)
@@ -229,10 +230,10 @@ app.whenReady().then(() => {
       try { kbSave(kbContexts || cfg.kbContexts, kbNotes || cfg.kbNotes); } catch (err) { logLine('BASE no pude guardar: ' + err.message); throw new Error('No pude guardar en la carpeta de «Lo que sé»: ' + err.message); }
       patch = rest;
     }
-    const whoBefore = cfg.onlyMyVoice;
+    const whoBefore = cfg.onlyMyVoice, langBefore = cfg.voiceLang;
     cfg = { ...cfg, ...patch };
     saveConfig();
-    if (cfg.onlyMyVoice !== whoBefore) engine.setVoice('yo', myVoiceOpts()); // se aplica al instante
+    if (cfg.onlyMyVoice !== whoBefore || cfg.voiceLang !== langBefore) engine.setVoice('yo', { ...myVoiceOpts(), guessEnd: cfg.voiceLang === 'es' }); // se aplica al instante
     applyWindowSettings();
     return cfg;
   });
@@ -316,7 +317,7 @@ app.whenReady().then(() => {
     const sender = e.sender, send = (ch, d) => { if (!sender.isDestroyed()) sender.send(ch, d); };
     try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); } catch (err) { return { ok: false, error: 'No pude descargar el motor de voz: ' + err.message }; }
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
-    const opts = cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts();
+    const opts = cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, guessEnd: cfg.voiceLang === 'es', passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts();
     return engine.start('yo', MODELS_DIR, opts, m => send('voice:message', m), err => { logLine('MIVOZ motor: ' + err); send('voice:error', err); });
   });
   // El reconocedor de tu voz (~26 MB) se baja solo la primera vez, sin depender del lanzador.
@@ -414,6 +415,44 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     const audio = await tts.synthesize(cfg, r.en);
     return { en: r.en, audio, msAi: r.ms, msTts: Date.now() - t0 };
+  });
+  // Una vez por semana, con una frase real tuya que ya sonó, se cronometra cada modelo de voz a voz (cuesta unos 100 créditos).
+  let stsTiming = false;
+  async function pickStsModel(pcm) {
+    const secs = pcm.byteLength / 32000;
+    if (stsTiming || secs < 1 || secs > 4 || Date.now() - (cfg.stsCheckedAt || 0) < 7 * 24 * 3600 * 1000) return;
+    stsTiming = true;
+    const ms = {};
+    for (const model of tts.STS_MODELS) {
+      const t0 = Date.now(); let first = 0;
+      try { await tts.convertStream({ ...cfg, stsModel: model }, pcm, () => { if (!first) first = Date.now() - t0; }); ms[model] = first || Infinity; }
+      catch (err) { ms[model] = Infinity; logLine(`MIVOZ voz a voz ${model}: ${err.message}`); }
+    }
+    const [v1, v2] = tts.STS_MODELS;
+    if (Math.min(ms[v1], ms[v2]) < Infinity) {
+      cfg = { ...cfg, stsModel: ms[v2] <= ms[v1] + 100 ? v2 : v1, stsCheckedAt: Date.now() }; saveConfig(); // a igual tiempo, el nuevo
+      logLine(`MIVOZ voz a voz medido: ${v1} ${ms[v1]} ms · ${v2} ${ms[v2]} ms → uso ${cfg.stsModel}`);
+    }
+    stsTiming = false;
+  }
+  // En español, voz a voz: el audio de quien habla sale con la voz clonada. Si falla, se lee el texto con la misma voz.
+  ipcMain.handle('voice:convert', async (e, id, buf, text) => {
+    const send = (ch, d) => { if (!e.sender.isDestroyed()) e.sender.send(ch, { id, ...d }); };
+    const t0 = Date.now(); let first = 0, how = 'voz a voz';
+    const out = u => { if (!first) first = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); };
+    send('voice:seg', { seg: 0, en: text });
+    try {
+      await ensureClonedVoice();
+      const pcm = new Uint8Array(buf.buffer || buf, buf.byteOffset || 0, buf.byteLength);
+      try { await tts.convertStream(cfg, pcm, out); setTimeout(() => pickStsModel(pcm), 3000); }
+      catch (err) {
+        logLine('MIVOZ voz a voz falló: ' + err.message);
+        if (first || !/\p{L}{2}/u.test(text)) throw err; // ya había empezado a sonar, o era una risa: no se repite
+        how = 'texto'; await tts.synthesizeStream({ ...cfg, ttsLang: 'es' }, text, out, { pcm: true });
+      }
+      send('voice:segEnd', { seg: 0 });
+      return { en: text, msAi: 0, msFirstAudio: first, segs: 1, how };
+    } catch (err) { send('voice:segEnd', { seg: 0, error: err.message }); return { error: err.message, segs: 1 }; }
   });
   // Versión rápida: la IA escribe el inglés frase por frase, y cada frase se convierte en voz por pedazos
   // apenas está lista. La página recibe: voice:seg {id, seg, en} · voice:segAudio {id, seg, buf} · voice:segEnd {id, seg, error?}

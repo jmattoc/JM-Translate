@@ -135,6 +135,43 @@ async function synthesizeStream(cfg, text, onChunk, opts = {}) {
   return Buffer.concat(parts.map(p => Buffer.from(p)));
 }
 
+/**
+ * Voz a voz: tu audio (PCM 16 bits, 16 kHz, mono) → el mismo audio con tu voz clonada. No pasa por texto, así que conserva
+ * la emoción, el ritmo, las pausas y la risa de quien habla. Devuelve PCM de 24 kHz por pedazos.
+ */
+// ElevenLabs no publica tiempos para voz a voz: la app mide los dos con tu voz y usa el más rápido (cfg.stsModel).
+const STS_MODELS = ['eleven_multilingual_sts_v2', 'eleven_voice_changer_v2'];
+function buildConvertRequest(cfg, pcm) {
+  const model = STS_MODELS.includes(cfg.stsModel) ? cfg.stsModel : STS_MODELS[0];
+  const edge = Buffer.alloc(RATE_IN * 2 * 0.08); // un respiro al inicio y al final, para que no se coma la primera sílaba
+  const audio = Buffer.concat([edge, Buffer.from(pcm.buffer || pcm, pcm.byteOffset || 0, pcm.byteLength), edge]);
+  const b = '----jmcopilot' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+  const field = (n, v) => `--${b}\r\nContent-Disposition: form-data; name="${n}"\r\n\r\n${v}\r\n`;
+  const body = Buffer.concat([
+    Buffer.from(field('model_id', model) + field('file_format', 'pcm_s16le_16')
+      + field('voice_settings', JSON.stringify({ stability: 0.4, similarity_boost: 0.85, style: 0, use_speaker_boost: false }))
+      + `--${b}\r\nContent-Disposition: form-data; name="audio"; filename="voz.pcm"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+    audio, Buffer.from(`\r\n--${b}--\r\n`),
+  ]);
+  return {
+    url: `${ELEVEN_URL}/v1/speech-to-speech/${encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE)}/stream?output_format=pcm_${PCM_RATE}${model === STS_MODELS[0] ? '&optimize_streaming_latency=2' : ''}`,
+    init: { method: 'POST', headers: { 'xi-api-key': cfg.elevenKey, 'content-type': `multipart/form-data; boundary=${b}` }, body },
+  };
+}
+const RATE_IN = 16000;
+async function convertStream(cfg, pcm, onChunk) {
+  if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs.');
+  if (module.exports.onChars) try { module.exports.onChars(Math.round(pcm.byteLength / 2 / RATE_IN / 60 * 1000)); } catch { /* */ } // se cobra por minuto
+  const req = buildConvertRequest(cfg, pcm);
+  const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) {
+    // Algunas voces profesionales no sirven para voz a voz: se prueba con tu clon instantáneo antes de rendirse.
+    if (cfg.elevenInstantId && cfg.elevenInstantId !== cfg.elevenVoiceId && res.status !== 401 && res.status !== 429) return convertStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId }, pcm, onChunk);
+    throw await fail(res, 'ElevenLabs');
+  }
+  for await (const chunk of res.body) onChunk(new Uint8Array(chunk));
+}
+
 /** Clona tu voz en ElevenLabs a partir de una grabación (WAV). Devuelve el voice_id. */
 async function cloneVoice(cfg, wav) {
   if (!cfg.elevenKey) throw new Error('Falta la clave de ElevenLabs.');
@@ -195,4 +232,4 @@ function pcmToWav(int16, rate = 16000) {
   return buf;
 }
 
-module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, cloneVoice, findClonedVoice, checkKey, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };
+module.exports = { VOICE_TONES, PCM_RATE, PRO_MODELS, synthesize, synthesizeStream, buildConvertRequest, convertStream, STS_MODELS, cloneVoice, findClonedVoice, checkKey, pickClonedVoice, CLONE_NAME, pcmToWav, buildElevenRequest, buildOpenAiRequest, ELEVEN_DEFAULT_VOICE };

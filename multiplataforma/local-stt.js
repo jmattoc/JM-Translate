@@ -117,6 +117,7 @@ class LocalStt {
     this.firstInterim = Math.round(RATE * (opts.firstInterim || 1.0));
     this.interimEvery = Math.round(RATE * (opts.interimEvery || 1.0)); // modo continuo: cada 0.5 s
     // «Solo traducir mi voz»: si hay huella guardada, cada tramo se compara con ella; si no eres tú, no se traduce.
+    this.guessEnd = !!opts.guessEnd; // «parece que terminó»: adelanta el texto a los 0.1 s de silencio (salida en español)
     this.passNonSpeech = !!opts.passNonSpeech; // «Que mi risa pase tal cual»
     this.laugh = null;
     if (this.passNonSpeech && opts.modelsDirForLaugh !== false && LaughDetector.ready(modelsDir)) { try { this.laugh = new LaughDetector(modelsDir, sherpa); } catch (err) { this.laughError = err.message; } }
@@ -135,6 +136,7 @@ class LocalStt {
       numThreads: 1,
     }, 60);
     this.pending = new Float32Array(0); // lo que falta pasar al VAD (en ventanas de 512)
+    this.before = [];                     // los ~0.35 s previos: el detector avisa tarde y se perdía la primera palabra («No…»)
     this.speech = [];                     // audio de la frase en curso, para el texto provisional
     this.speechLen = 0;
     this.sinceInterim = 0;
@@ -173,17 +175,20 @@ class LocalStt {
       if (this.vad.isDetected()) {
         this.vadOn = (this.vadOn || 0) + 512;
         this.silence = 0;
+        if (!this.speechLen && this.before.length) { for (const b of this.before) { this.speech.push(b); this.speechLen += b.length; } this.before = []; }
         this.speech.push(win.slice());
         this.speechLen += 512;
         this.sinceInterim += 512;
+        if (this.guessEnd) this.watchEnd(win);
       } else {
         this.silence += 512;
+        this.before.push(win.slice()); if (this.before.length > 11) this.before.shift();
       }
       this.flushSegments();
     }
     this.pending = all.slice(off);
 
-    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? this.interimEvery : this.firstInterim)) {
+    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.guessEnd ? RATE * 1.5 : this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
@@ -243,6 +248,27 @@ class LocalStt {
     this.onMessage({ type: 'NonSpeech', kind: 'risa', where, src: 'continuo', text: '', secs: Math.round(len / RATE * 10) / 10, db: prosody(clip, '').db, laugh: Math.round(run.peak * 100) / 100, pcm });
   }
 
+  /**
+   * El detector de voz espera ~0.3 s de silencio para dar la frase por terminada. Aquí se adelanta el texto a los ~0.13 s,
+   * para ir pidiendo la voz mientras se confirma. Si sigues hablando, ese adelanto se descarta (nunca suena).
+   */
+  watchEnd(win) {
+    let sum = 0; for (let i = 0; i < win.length; i++) sum += win[i] * win[i];
+    const rms = Math.sqrt(sum / win.length);
+    this.loud = Math.max(rms, (this.loud || 0) * 0.995); // volumen reciente de tu voz
+    if (rms > this.loud * 0.08) { this.quiet = 0; this.guessed = false; return; }
+    this.quiet = (this.quiet || 0) + win.length;
+    if (this.guessed || this.lagging || this.quiet < RATE * 0.128 || this.speechLen < RATE * 0.5) return;
+    this.guessed = true;
+    const samples = concat(this.speech, this.speechLen), text = this.decode(samples);
+    this.guessText = text;
+    if (!text) return;
+    if (!this.phraseWho && samples.length >= RATE) this.phraseWho = this.isMe(samples, false);
+    if (this.phraseWho && !this.phraseWho.me) return;
+    const m = msg(text, false); m.guess = true; m.pcm = toPcm(samples); m.prosody = prosody(samples, text);
+    this.onMessage(m);
+  }
+
   /** Pulsar para hablar: soltaste la tecla, la frase termina ya, sin esperar el silencio. */
   endNow() {
     if (this.pending.length) { this.vad.acceptWaveform(this.pending); this.pending = new Float32Array(0); }
@@ -272,12 +298,14 @@ class LocalStt {
     while (!this.vad.isEmpty()) {
       const seg = this.vad.front(false); // false: Electron no admite buffers externos
       this.vad.pop();
+      const guessOk = !!this.guessed; // no volvió a hablar desde el adelanto
+      this.guessed = false; this.quiet = 0;
       this.speech = [];
       this.speechLen = 0;
       this.phraseWho = null;
       this.sinceInterim = 0;
       this.interimCount = 0;
-      const text = this.decode(seg.samples);
+      const text = guessOk && this.guessText ? this.guessText : this.decode(seg.samples); // ya se transcribió al adelantarla: no se repite
       // RISA (detectada por cómo suena): pasa tu audio real, sin traducir. Si además hablaste, se traducen
       // las palabras y la risa va justo después, con tu voz real.
       if (this.passNonSpeech && this.laugh && seg.samples.length >= RATE * 0.3) {
@@ -290,7 +318,7 @@ class LocalStt {
             const r = this.laugh.region(seg.samples);
             if (r && (r[1] - r[0]) >= RATE * 0.3 && (r[1] - r[0]) < seg.samples.length * 0.8) { clip = seg.samples.subarray(r[0], r[1]); where = r[0] < seg.samples.length * 0.3 ? 'antes' : 'despues'; }
             else clip = null; // risa mezclada con todo el tramo: se traduce y el tono sale expresivo
-            const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true;
+            const m = msg(text, true); const who = this.isMe(seg.samples, false); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.laughing = true; m.guessOk = guessOk; if (this.guessEnd) m.pcm = toPcm(seg.samples);
             if (!who || who.me) { this.spoke = true; this.onMessage(m); }
           }
           if (pure && Date.now() - (this.lastLaughAt || 0) < 4000) clip = null; // ya la mandó el detector continuo
@@ -323,7 +351,8 @@ class LocalStt {
         if (who && !who.me) { this.onMessage({ type: 'NotMe', text, score: who.score, other: who.other }); continue; } // otra voz: no se traduce
         this.spoke = true;
         this.lastSpeechAt = Date.now();
-        const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text);
+        const m = msg(text, true); if (who) Object.assign(m, who); m.prosody = prosody(seg.samples, text); m.guessOk = guessOk;
+        if (this.guessEnd) m.pcm = toPcm(seg.samples);
         this.onMessage(m);
       }
     }
@@ -338,6 +367,12 @@ const NONSPEECH = /^(?:(?:j[aeiou]){1,}|(?:h[aeiou]){1,}|m+h?m*|h?m+|a+h*|o+h*|e
 function isNonSpeech(text) {
   const words = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
   return words.every(w => NONSPEECH.test(w));
+}
+
+function toPcm(f32) {
+  const out = new Int16Array(f32.length);
+  for (let i = 0; i < f32.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(f32[i] * 32767)));
+  return out;
 }
 
 function concat(chunks, len) {

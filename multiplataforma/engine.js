@@ -60,7 +60,7 @@ class EngineHost {
   audio(ch, buf) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'audio', ch, buf, at: Date.now() }); }
   end(ch) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'end', ch }); }
   /** Cambia quién puede hablar sin reiniciar: voicePrint null = cualquiera. */
-  setVoice(ch, { voicePrint = null, minScore } = {}) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'voice', ch, voicePrint, minScore }); }
+  setVoice(ch, { voicePrint = null, minScore, guessEnd } = {}) { if (this.worker && this.channels.has(ch)) this.worker.postMessage({ type: 'voice', ch, voicePrint, minScore, guessEnd }); }
   stop(ch) {
     const c = this.channels.get(ch);
     if (!c) return;

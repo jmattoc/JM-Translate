@@ -530,6 +530,7 @@ async function loadVoiceSettings() {
   $('voiceTone').checked = cfg.voiceTone !== false;
   $('voicePTT').checked = cfg.voicePTT !== false;
   $('voiceStream').checked = cfg.voiceStream !== false;
+  $('esNatural').checked = cfg.esNatural !== false;
   $('voiceContinuous').checked = cfg.voiceContinuous !== false;
   $('hearSpanish').checked = !!cfg.hearSpanish;
   $('onlyMyVoice').checked = cfg.onlyMyVoice !== false;
@@ -574,6 +575,7 @@ async function saveVoiceSettings() {
     voiceTone: $('voiceTone').checked,
     voicePTT: $('voicePTT').checked,
     voiceStream: $('voiceStream').checked,
+    esNatural: $('esNatural').checked,
     voiceContinuous: $('voiceContinuous').checked,
     hearSpanish: $('hearSpanish').checked,
     onlyMyVoice: $('onlyMyVoice').checked,
@@ -677,7 +679,7 @@ function initVoice() {
   $('cloneBtn').onclick = toggleClone;
   $('enrollBtn').onclick = toggleEnroll;
   // Las casillas de «Mi voz» se guardan apenas las cambias (antes solo con «Guardar»: si cerrabas con la X o Esc, no quedaba).
-  ['voicePassLaugh', 'voiceProsody', 'voiceMonitor', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
+  ['voicePassLaugh', 'voiceProsody', 'voiceMonitor', 'esNatural', 'voiceContinuous', 'voiceBargeIn', 'onlyMyVoice', 'hearSpanish', 'voiceTone', 'voiceRecord', 'voiceAutoMic', 'voiceSuggest', 'voiceStream', 'voicePTT']
     .concat(['voiceTone2', 'voiceSpeed']).forEach(id => { const el = $(id); if (el) el.addEventListener('change', () => { window.jmc.log(`MIVOZ ajuste ${id} = ${el.type === "checkbox" ? el.checked : el.value}`); saveVoiceSettings(); }); });
 }
 

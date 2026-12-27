@@ -143,6 +143,21 @@ class EarlyCommit {
     this.sent = end;
     return out;
   }
+  /** Solo hasta el último signo de puntuación ya seguro: para la salida en español, que no se corte a media idea. */
+  clause(text) {
+    const w = String(text || '').trim().split(/\s+/).filter(Boolean);
+    let k = 0;
+    while (k < w.length && k < this.last.length && w[k] === this.last[k]) k++;
+    this.last = w;
+    let end = Math.min(k, w.length - this.hold);
+    while (end > this.sent && !/[.?!…,;:]$/.test(w[end - 1])) end--;
+    if (end - this.sent < this.minNew) return null;
+    const out = w.slice(this.sent, end).join(' ');
+    this.sentWords = w.slice(0, end); this.sent = end;
+    return out;
+  }
+  /** Lo que quedaría por decir si el tramo terminara con este texto (sin enviarlo todavía). */
+  peek(text) { const c = new EarlyCommit(this.minNew, this.hold); c.sent = this.sent; c.sentWords = this.sentWords; return c.final(text); }
   /** Texto final del tramo: devuelve solo lo que todavía no se envió (o null). */
   final(text) {
     const w = String(text || '').trim().split(/\s+/).filter(Boolean);

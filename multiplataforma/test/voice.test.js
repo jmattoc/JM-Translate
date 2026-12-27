@@ -278,3 +278,34 @@ test('Jarvis: la orden y el aprendizaje llevan las notas, los clientes y fechas 
   assert.match(learn.system[0].text, /ya sabido/);
   assert.match(learn.system[0].text, /passwords/);
 });
+
+test('Español: sale por partes solo en comas y puntos, y el adelanto coincide con lo que falta', () => {
+  const { EarlyCommit } = require('../renderer/transcript');
+  const e = new EarlyCommit();
+  const a = 'Bueno, ahora vamos a revisar el informe, y después te';
+  assert.strictEqual(e.clause(a), null, 'la primera vez no es seguro');
+  assert.strictEqual(e.clause(a + ' llamo yo'), 'Bueno, ahora vamos a revisar el informe,');
+  const fin = 'Bueno, ahora vamos a revisar el informe, y después te llamo yo mismo.';
+  assert.strictEqual(e.peek(fin), 'y después te llamo yo mismo.');
+  assert.strictEqual(e.final(fin), 'y después te llamo yo mismo.');
+  const f = new EarlyCommit();
+  f.clause('quiero que me ayudes con esto porque no sale'); assert.strictEqual(f.clause('quiero que me ayudes con esto porque no sale bien'), null, 'sin puntuación espera');
+});
+
+test('Español natural: manda el audio crudo al convertidor de voz y entrega PCM por pedazos', async () => {
+  let got = null;
+  const s = await server((req, res) => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => { got = { url: req.url, type: req.headers['content-type'], body: Buffer.concat(c) }; res.end(Buffer.alloc(9600, 1)); }); });
+  process.env.JMC_ELEVEN_URL = `http://127.0.0.1:${s.address().port}`;
+  delete require.cache[require.resolve('../tts')];
+  const tts = require('../tts');
+  const pcm = new Int16Array(16000).fill(7);
+  let n = 0; await tts.convertStream({ elevenKey: 'k', elevenVoiceId: 'v1' }, new Uint8Array(pcm.buffer), u => (n += u.length));
+  assert.strictEqual(n, 9600);
+  assert.match(got.url, /speech-to-speech\/v1\/stream\?output_format=pcm_24000/);
+  const text = got.body.toString('latin1');
+  assert.match(text, /eleven_multilingual_sts_v2/);
+  assert.match(tts.buildConvertRequest({ elevenKey: 'k', stsModel: 'eleven_voice_changer_v2' }, new Uint8Array(4)).init.body.toString('latin1'), /eleven_voice_changer_v2/); assert.match(text, /pcm_s16le_16/);
+  const head = text.indexOf('octet-stream\r\n\r\n') + 16, tail = text.lastIndexOf('\r\n--');
+  assert.strictEqual(tail - head, 32000 + 2 * 2560, 'audio completo más el respiro');
+  s.closeAllConnections(); s.close(); delete process.env.JMC_ELEVEN_URL; delete require.cache[require.resolve('../tts')];
+});
