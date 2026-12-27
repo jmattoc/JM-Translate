@@ -513,8 +513,9 @@ app.whenReady().then(() => {
     lastVoiceCheck = Date.now();
     try {
       const v = await tts.findClonedVoice(cfg);
-      if (v && (v.id !== cfg.elevenVoiceId || v.pro !== !!cfg.elevenVoicePro || v.model !== (cfg.elevenModel || ''))) {
-        cfg = { ...cfg, elevenVoiceId: v.id, elevenVoicePro: v.pro, elevenModel: v.model, elevenInstantId: v.instantId }; saveConfig();
+      if (v && ((v.stsVoice || '') !== (cfg.elevenStsVoice || '') || v.id !== cfg.elevenVoiceId || v.pro !== !!cfg.elevenVoicePro || v.model !== (cfg.elevenModel || ''))) {
+        cfg = { ...cfg, elevenStsVoice: v.stsVoice || '', elevenVoiceId: v.id, elevenVoicePro: v.pro, elevenModel: v.model, elevenInstantId: v.instantId }; saveConfig();
+        logLine(`MIVOZ voz a voz usa ${v.stsVoice === v.id && v.pro ? 'la profesional' : 'el clon instantáneo'}`);
         logLine(`MIVOZ voz clonada ${v.pro ? 'PROFESIONAL (' + v.model + ')' : 'instantánea'} ${v.id.slice(-4)}`);
       }
     } catch { /* sin red: se usa la voz que ya había */ }
@@ -539,7 +540,7 @@ app.whenReady().then(() => {
   ipcMain.handle('setup:virtual-mic', () => shell.openExternal(process.platform === 'darwin' ? 'https://existential.audio/blackhole/' : 'https://vb-audio.com/Cable/'));
   ipcMain.handle('voice:clone', async (_e, buf) => {
     const voiceId = await tts.cloneVoice(cfg, tts.pcmToWav(new Int16Array(buf)));
-    cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, elevenModel: '', elevenInstantId: voiceId, ttsProvider: 'elevenlabs' };
+    cfg = { ...cfg, elevenVoiceId: voiceId, elevenVoicePro: false, elevenModel: '', elevenInstantId: voiceId, elevenStsVoice: voiceId, ttsProvider: 'elevenlabs' };
     saveConfig();
     return voiceId;
   });

@@ -58,7 +58,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!voice.on || !onlyMe()) $('otherVoice').classList.add('hidden');
   };
 
-  async function setLang(l) { cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome(); }
+  async function setLang(l) {
+    cfg = await window.jmc.setConfig({ voiceLang: l }); renderHome();
+    if (voice.on && contOn() && contNatural() !== !!voice.captureNatural) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); } // el micrófono se abre distinto en cada idioma
+  }
 
   /** Un solo botón: enciende los subtítulos y tu voz, o apaga todo. */
   window.toggleMeeting = async () => {
@@ -141,6 +144,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('DOMContentLoaded', () => {
     $('meetBtn').onclick = $('homeStart').onclick = () => window.toggleMeeting();
     $('muteBtn').onclick = () => setMuted(!voice.muted);
+    $('replayBtn').onclick = () => window.replayLast();
     $('langBtn').onclick = () => setLang(lang() === 'en' ? 'es' : 'en');
     $('homeListen').onclick = () => $('startBtn').click();
     document.querySelectorAll('[data-lang]').forEach(b => { b.onclick = () => setLang(b.dataset.lang); });

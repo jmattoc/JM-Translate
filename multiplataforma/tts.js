@@ -149,12 +149,12 @@ function buildConvertRequest(cfg, pcm) {
   const field = (n, v) => `--${b}\r\nContent-Disposition: form-data; name="${n}"\r\n\r\n${v}\r\n`;
   const body = Buffer.concat([
     Buffer.from(field('model_id', model) + field('file_format', 'pcm_s16le_16')
-      + field('voice_settings', JSON.stringify({ stability: 0.4, similarity_boost: 0.85, style: 0, use_speaker_boost: false }))
+      + field('voice_settings', JSON.stringify({ stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true }))
       + `--${b}\r\nContent-Disposition: form-data; name="audio"; filename="voz.pcm"\r\nContent-Type: application/octet-stream\r\n\r\n`),
     audio, Buffer.from(`\r\n--${b}--\r\n`),
   ]);
   return {
-    url: `${ELEVEN_URL}/v1/speech-to-speech/${encodeURIComponent(cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE)}/stream?output_format=pcm_${PCM_RATE}${model === STS_MODELS[0] ? '&optimize_streaming_latency=2' : ''}`,
+    url: `${ELEVEN_URL}/v1/speech-to-speech/${encodeURIComponent(cfg.elevenStsVoice || cfg.elevenVoiceId || ELEVEN_DEFAULT_VOICE)}/stream?output_format=pcm_${PCM_RATE}`,
     init: { method: 'POST', headers: { 'xi-api-key': cfg.elevenKey, 'content-type': `multipart/form-data; boundary=${b}` }, body },
   };
 }
@@ -166,7 +166,7 @@ async function convertStream(cfg, pcm, onChunk) {
   const res = await fetchKeep(req.url, { ...req.init, signal: AbortSignal.timeout(20000) });
   if (!res.ok) {
     // Algunas voces profesionales no sirven para voz a voz: se prueba con tu clon instantáneo antes de rendirse.
-    if (cfg.elevenInstantId && cfg.elevenInstantId !== cfg.elevenVoiceId && res.status !== 401 && res.status !== 429) return convertStream({ ...cfg, elevenVoiceId: cfg.elevenInstantId }, pcm, onChunk);
+    if (cfg.elevenInstantId && cfg.elevenInstantId !== (cfg.elevenStsVoice || cfg.elevenVoiceId) && res.status !== 401 && res.status !== 429) return convertStream({ ...cfg, elevenStsVoice: cfg.elevenInstantId }, pcm, onChunk);
     throw await fail(res, 'ElevenLabs');
   }
   for await (const chunk of res.body) onChunk(new Uint8Array(chunk));
@@ -202,10 +202,13 @@ function pickClonedVoice(voices) {
     const st = (v.fine_tuning && v.fine_tuning.state) || {};
     return PRO_MODELS.find(m => st[m] === 'fine_tuned') || Object.keys(st).find(m => st[m] === 'fine_tuned') || null;
   };
+  // Para voz a voz, la profesional solo si está entrenada en ESE modelo; si no, suena peor que el clon instantáneo.
+  const stsPro = m => mine.find(v => v.category === 'professional' && ((v.fine_tuning && v.fine_tuning.state) || {})[m] === 'fine_tuned');
   const inst = mine.find(v => v.name === CLONE_NAME && v.category !== 'professional');
   const pro = mine.find(v => v.category === 'professional' && readyModel(v));
-  if (pro) return { id: pro.voice_id, pro: true, model: readyModel(pro), instantId: inst ? inst.voice_id : '' };
-  return inst ? { id: inst.voice_id, pro: false, model: '', instantId: inst.voice_id } : null;
+  const stsVoice = (stsPro('eleven_multilingual_sts_v2') || inst || {}).voice_id || '';
+  if (pro) return { stsVoice, id: pro.voice_id, pro: true, model: readyModel(pro), instantId: inst ? inst.voice_id : '' };
+  return inst ? { stsVoice, id: inst.voice_id, pro: false, model: '', instantId: inst.voice_id } : null;
 }
 
 async function findClonedVoice(cfg) {

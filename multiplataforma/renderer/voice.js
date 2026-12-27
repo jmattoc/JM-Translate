@@ -428,7 +428,12 @@ async function startVoiceNow() {
   try {
     // Fijar tu micrófono físico: si después la Mac pasa el predeterminado al virtual, no te escucharías a ti mismo en inglés.
     const mic = await physicalMicId();
-    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // En español natural se convierte tu audio tal cual: los filtros del navegador (ruido, volumen, eco) lo vuelven metálico.
+    // La cancelación de eco queda solo si escuchas por parlantes.
+    const natural = contOn() && contNatural(), headset = await usingHeadphones();
+    voice.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: !(natural && headset), noiseSuppression: !natural, autoGainControl: !natural } });
+    voice.captureNatural = natural;
+    window.jmc.log(`MIVOZ micrófono ${natural ? 'sin filtros' : 'con filtros'}${headset ? ', audífonos' : ', parlantes'}`);
   } catch (err) {
     window.jmc.voiceStop();
     return voiceUi('No pude usar el micrófono: ' + err.message, 'error');
@@ -471,6 +476,13 @@ async function startVoiceNow() {
   const how = contOn() ? ' Modo continuo: habla con naturalidad, se traduce por pedazos mientras hablas y se calla si el otro te interrumpe.' : pttOn() ? ' Mantén presionado el botón «Mantén para hablar» mientras hablas; al soltarla, sale en inglés.' : '';
   voiceUi(`🟢 Habla: sale en ${outLang} ${where}.${how}${micHint}${voice.rec ? ' ⏺ Grabando la conversación.' : ''}`, 'live',
     cfg.voiceOutput ? (voice.sysmic ? '🟢 Habla, te escuchan' : `🟢 Habla. En la reunión elige el micrófono «${outName}»`) : '🟠 Habla: suena por tus parlantes, la reunión aún no te escucha');
+}
+
+async function usingHeadphones() {
+  try {
+    const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === 'default');
+    return !!d && /aud[ií]fono|auricular|headphone|headset|earphone|airpods|buds|externos/i.test(d.label);
+  } catch { return false; }
 }
 
 // El micrófono real del usuario (no el virtual), para capturarlo aunque cambie el predeterminado.

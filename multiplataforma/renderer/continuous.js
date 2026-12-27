@@ -25,6 +25,7 @@ class PcmPlayer {
         .catch(err => { window.jmc.log('MIVOZ continuo salida ERROR ' + err.message); voiceUi('No encuentro el micrófono virtual elegido (' + err.message + '). Revisa Ajustes.', 'error'); });
       return { ctx, gain, next: 0, srcs: new Set(), ready };
     });
+    this.lead = 0.06; this.gaps = 0; this.fresh = true; // colchón antes de sonar: crece solo si el audio llega a tirones
     this.carry = null; // byte suelto entre pedazos (PCM de 16 bits)
   }
   async start() { await Promise.all(this.outs.map(o => o.ready.then(() => o.ctx.resume()))); }
@@ -37,6 +38,10 @@ class PcmPlayer {
     const i16 = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
     const f32 = new Float32Array(i16.length);
     for (let i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+    // Se quedó sin audio a mitad de una frase: eso se oye entrecortado o «robótico». Se anota y se aumenta el colchón.
+    const main = this.outs[0];
+    if (main && !this.fresh && main.next < main.ctx.currentTime) { this.gaps++; this.lead = Math.min(0.3, this.lead + 0.06); }
+    this.fresh = false;
     for (const o of this.outs) {
       const buf = o.ctx.createBuffer(1, f32.length, CONT_PCM_RATE);
       buf.copyToChannel(f32, 0);
@@ -44,7 +49,7 @@ class PcmPlayer {
       src.buffer = buf;
       src.connect(o.gain);
       // Pegado al anterior; si la cola se vació (el audio llegó tarde), arranca casi ya.
-      const at = Math.max(o.ctx.currentTime + 0.04, o.next);
+      const at = o.next > o.ctx.currentTime ? o.next : o.ctx.currentTime + this.lead;
       src.start(at);
       o.next = at + buf.duration;
       o.srcs.add(src);
@@ -312,7 +317,7 @@ function contSend(text, lang = '', given = null) { // given: el audio ya viene e
     const left = cont.player ? cont.player.backlog() : 0;
     setTimeout(() => line.done(), left * 1000);
     if (window.trackSpeech) { window.trackSpeech('tool', en); window.rememberPhrase(en); }
-    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''}${r.how ? ', ' + r.how : ''}${ahead ? `, adelantado ${t0 - ahead.at} ms` : ''})`);
+    window.jmc.log(`MIVOZ continuo [${text}] => ${en} (ia ${r.msAi} ms, primer audio ${firstAt} ms, cola ${backlog.toFixed(1)} s, velocidad ${speed}, tono ${style.tone}${cont.prosody ? `, hablaste ${cont.prosody.wps} pal/s ${cont.prosody.db} dB` : ''}${prev ? ', continúa' : ''}${r.how ? ', ' + r.how : ''}${cont.player ? `, cortes ${cont.player.gaps}, colchón ${Math.round(cont.player.lead * 1000)} ms` : ''}${ahead ? `, adelantado ${t0 - ahead.at} ms` : ''})`);
   });
 }
 
@@ -343,13 +348,15 @@ function contPushLaugh(m) {
 
 /** Pasa el audio de un pedazo al reproductor a medida que llega. Termina cuando llegó todo. */
 function feedSeg(seg, gen, onFirst) {
+  if (cont.player) cont.player.fresh = true; // frase nueva: el silencio de antes no es un corte
+  cont.lastOut = [];
   return new Promise(resolve => {
     const f = u => {
       if (u === null) { seg.subs.delete(f); return resolve(); }
       if (gen !== cont.gen || !cont.player) return;
       onFirst();
       const f32 = cont.player.push(u);
-      if (f32) contRecord(f32);
+      if (f32) { contRecord(f32); cont.lastOut.push(f32); }
     };
     seg.chunks.forEach(u => f(u));
     if (seg.ended) return resolve();
@@ -430,4 +437,14 @@ window.isEsEcho = text => {
   if (words.length < 2) return busy;
   const pool = new Set(recent.flatMap(s => s.words));
   return words.filter(w => pool.has(w)).length / words.length >= 0.5;
+};
+
+/** «Oír cómo salí»: tu última frase, tal como salió, solo por tus audífonos. Sirve para saber si el problema es la voz o la llamada. */
+window.replayLast = async () => {
+  const parts = cont.lastOut || [];
+  if (!parts.length) { voiceUi('Todavía no hay una frase para escuchar: di algo primero.', ''); return; }
+  const ctx = new AudioContext({ sampleRate: CONT_PCM_RATE }), n = parts.reduce((a, p) => a + p.length, 0), buf = ctx.createBuffer(1, n, CONT_PCM_RATE), ch = buf.getChannelData(0);
+  let o = 0; for (const p of parts) { ch.set(p, o); o += p.length; }
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.onended = () => ctx.close(); src.start();
+  window.jmc.log(`MIVOZ oír cómo salí (${(n / CONT_PCM_RATE).toFixed(1)} s)`);
 };

@@ -71,10 +71,10 @@ test('prefiere la voz profesional ya entrenada', () => {
   const inst = { name: 'JM Copilot - mi voz', voice_id: 'i1', category: 'cloned' };
   const proTraining = { name: 'JM Copilot - mi voz PRO', voice_id: 'p1', category: 'professional', fine_tuning: { state: { eleven_flash_v2_5: 'fine_tuning' } } };
   const proReady = { ...proTraining, fine_tuning: { state: { eleven_flash_v2_5: 'fine_tuned' } } };
-  assert.deepStrictEqual(pickClonedVoice([inst, proTraining]), { id: 'i1', pro: false, model: '', instantId: 'i1' });
-  assert.deepStrictEqual(pickClonedVoice([inst, proReady]), { id: 'p1', pro: true, model: 'eleven_flash_v2_5', instantId: 'i1' });
+  assert.deepStrictEqual(pickClonedVoice([inst, proTraining]), { stsVoice: 'i1', id: 'i1', pro: false, model: '', instantId: 'i1' });
+  assert.deepStrictEqual(pickClonedVoice([inst, proReady]), { stsVoice: 'i1', id: 'p1', pro: true, model: 'eleven_flash_v2_5', instantId: 'i1' });
   const proV4 = { ...proTraining, fine_tuning: { state: { eleven_flash_v2_5: 'not_started', eleven_v4: 'fine_tuned' } } };
-  assert.deepStrictEqual(pickClonedVoice([inst, proV4]), { id: 'p1', pro: true, model: 'eleven_v4', instantId: 'i1' });
+  assert.deepStrictEqual(pickClonedVoice([inst, proV4]), { stsVoice: 'i1', id: 'p1', pro: true, model: 'eleven_v4', instantId: 'i1' });
   assert.strictEqual(pickClonedVoice([{ name: 'Otra', voice_id: 'x' }]), null);
 });
 
@@ -308,4 +308,13 @@ test('Español natural: manda el audio crudo al convertidor de voz y entrega PCM
   const head = text.indexOf('octet-stream\r\n\r\n') + 16, tail = text.lastIndexOf('\r\n--');
   assert.strictEqual(tail - head, 32000 + 2 * 2560, 'audio completo más el respiro');
   s.closeAllConnections(); s.close(); delete process.env.JMC_ELEVEN_URL; delete require.cache[require.resolve('../tts')];
+});
+
+test('Voz a voz: usa la profesional solo si está entrenada para ese modelo; si no, el clon instantáneo', () => {
+  const { pickClonedVoice, CLONE_NAME } = require('../tts');
+  const inst = { voice_id: 'i', name: CLONE_NAME, category: 'cloned' };
+  const pro = st => ({ voice_id: 'p', name: CLONE_NAME + ' PRO', category: 'professional', fine_tuning: { state: st } });
+  const a = pickClonedVoice([inst, pro({ eleven_flash_v2_5: 'fine_tuned' })]);
+  assert.deepStrictEqual([a.id, a.stsVoice], ['p', 'i']);
+  assert.strictEqual(pickClonedVoice([inst, pro({ eleven_flash_v2_5: 'fine_tuned', eleven_multilingual_sts_v2: 'fine_tuned' })]).stsVoice, 'p');
 });
