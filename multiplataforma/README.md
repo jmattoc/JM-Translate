@@ -11,7 +11,22 @@ Ventana flotante para entrevistas en inglés:
 - **Teleprompter en el celular:** actívalo en Ajustes y abre en el celular el enlace que aparece (misma wifi).
 - **Ocultar al compartir pantalla** y **siempre encima**. Atajo para mostrar u ocultar: Ctrl+Alt+J (Mac: Cmd+Option+J).
 
-No envía voz sintética: para eso sigue JM-Translate en Windows.
+## Cómo se usa (lo de todos los días)
+
+| Botón | Para qué |
+|---|---|
+| **Escuchar** | Subtítulos en español de lo que dicen |
+| **🗣 Mi voz en inglés** | Hablas en español y te oyen en inglés |
+| **🧠 Lo que sé** | Tus notas por cliente; «Oye Jarvis…», aprender de lo que se escucha y «Responder por mí» |
+
+Lo demás está en **⋯** (sugerencias, pantalla, modo reunión, historial, práctica). Lo que quede encendido se ve como etiqueta bajo la barra.
+
+- **Responder por mí:** si escribes tu nombre, solo contesta cuando te nombran («Oye Javier, ¿cómo va…?»), con lo que está en tus notas confirmadas. Si preguntan en español, contesta en español.
+- **Aprender de lo que se escucha:** resume decisiones, fechas y compromisos en las notas del cliente activo. Si algo cambia, propone reemplazar la nota vieja. Nada aprendido se dice con tu voz hasta que lo confirmas.
+
+## Consumo
+
+Un solo motor de voz en memoria para la reunión, tu micrófono y el entrenador (`engine.js`). Medido en Linux con 2 núcleos: ~0.94 GB de RAM con los dos canales a la vez (antes, un proceso por canal: ~1.77 GB). Se cierra solo tras un minuto sin uso.
 
 ## Qué necesitas
 
@@ -35,7 +50,7 @@ En la app, abre **⚙ Ajustes**, pega tus dos claves y tu perfil (sirve tal cual
 
 En Windows: copia `Iniciar JM Copilot.cmd` a cualquier carpeta y ábrelo con doble clic (necesita Node.js y Git).
 
-Para un instalador: `npm run dist:mac` (en una Mac) o `npm run dist:win` (en Windows).
+Para un instalador: `npm run dist:mac` (en una Mac) o `npm run dist:win` (en Windows). La app instalada baja sola el motor de voz (~490 MB) la primera vez.
 
 ## Audio de la reunión
 

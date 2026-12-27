@@ -9,8 +9,12 @@ const { PhoneServer } = require('./phone');
 const tts = require('./tts');
 const sysmic = require('./sysmic');
 const net = require('./net');
+const { EngineHost } = require('./engine');
+const { ensureModels } = require('./models-download');
 
-const MODELS_DIR = path.join(__dirname, 'models'); // los descarga «Iniciar JM Copilot»
+// Con el lanzador, los modelos están junto a la app. En la app instalada (.exe/.dmg) el programa va comprimido y es de solo
+// lectura: se usan desde la carpeta de datos del usuario, y la app los baja sola la primera vez (models-download.js).
+const MODELS_DIR = app.isPackaged ? path.join(app.getPath('userData'), 'models') : path.join(__dirname, 'models');
 
 const DEFAULTS = {
   anthropicKey: '',
@@ -41,7 +45,8 @@ const DEFAULTS = {
   voicePrint: null,          // tu huella de voz (se registra en Ajustes)
   kbNotes: [],               // «Lo que sé»: tus notas para que la IA responda (cada una puede vencer hoy o en una semana)
   kbSuggest: true,           // mostrar en pantalla la respuesta cuando te preguntan algo que está en tus notas
-  kbAutoAnswer: false,
+  kbAutoAnswer: false,       // «Responder por mí»: contesta con tu voz, solo con lo que está en tus notas
+  kbMyName: '',              // tu nombre: si está, solo responde por ti cuando te nombran («Oye Javier, ¿cómo va…?»)
   kbContexts: [{ id: 'general', name: 'General' }], // clientes o contextos (Contasis, Cálidda, Win…); «General» vale en todos
   kbCtx: 'general',          // el contexto activo ahora
   kbLearn: false,            // «Aprender de mis conversaciones»: anota decisiones, fechas y compromisos (nunca en Modo reunión)
@@ -228,37 +233,24 @@ app.whenReady().then(() => {
     return cfg;
   });
   // ── voz a texto local (proceso aparte) ──
-  let worker = null;
-  const killWorker = () => { if (worker) { try { worker.kill(); } catch { /* ya cerrado */ } worker = null; } };
+  // Un solo proceso con un solo motor para la reunión, tu micrófono y el entrenador (engine.js).
+  const engine = new EngineHost(() => utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-voz' }));
+  const killWorker = () => engine.stop('ellos');
   ipcMain.handle('stt:local-available', () => modelsReady(MODELS_DIR));
   // Mientras escuchas la reunión, las conexiones con la IA se mantienen abiertas: los subtítulos no pagan el «apretón de manos».
   let sttWarm = null;
-  ipcMain.handle('stt:start', e => new Promise(resolve => {
-    killWorker();
+  ipcMain.handle('stt:start', async e => {
     net.warm(cfg);
     clearInterval(sttWarm);
-    sttWarm = setInterval(() => { if (worker) net.warm(cfg); else clearInterval(sttWarm); }, 45000);
-    if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz: abre «Iniciar JM Copilot» para descargarlos.' });
-    const sender = e.sender;
-    worker = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-voz' });
-    let settled = false;
-    worker.on('message', m => {
-      if (m.type === 'ready' && !settled) { settled = true; resolve({ ok: true }); }
-      else if (m.type === 'error' && !settled) { settled = true; resolve({ ok: false, error: m.error }); }
-      else if (m.type === 'msg' && !sender.isDestroyed()) sender.send('stt:message', m.msg);
-      else if (m.type === 'error' && !sender.isDestroyed()) sender.send('stt:error', m.error);
-    });
-    worker.on('exit', code => {
-      if (!settled) { settled = true; resolve({ ok: false, error: `el motor de voz se cerró (${code})` }); }
-      else if (!sender.isDestroyed()) sender.send('stt:error', `el motor de voz se cerró (${code})`);
-      worker = null;
-    });
+    sttWarm = setInterval(() => { if (engine.active('ellos')) net.warm(cfg); else clearInterval(sttWarm); }, 45000);
+    const sender = e.sender, send = (ch, d) => { if (!sender.isDestroyed()) sender.send(ch, d); };
+    try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); } catch (err) { return { ok: false, error: 'No pude descargar el motor de voz: ' + err.message }; }
     // En modo continuo el primer texto provisional del otro llega a los 0.5 s: así tu voz se calla rápido si te interrumpe.
-    worker.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { firstInterim: 0.5 } : {} });
-  }));
-  ipcMain.on('stt:audio', (_e, buf) => { if (worker) worker.postMessage({ type: 'audio', buf }); });
+    return engine.start('ellos', MODELS_DIR, cfg.voiceContinuous !== false ? { firstInterim: 0.5 } : {}, m => send('stt:message', m), err => send('stt:error', err));
+  });
+  ipcMain.on('stt:audio', (_e, buf) => engine.audio('ellos', buf));
   ipcMain.on('stt:stop', killWorker);
-  app.on('will-quit', killWorker);
+  app.on('will-quit', () => engine.kill());
 
   // Registro de prueba: solo si existe multiplataforma/debug.on. Queda en logs/ (fuera de Git) y no sale de tu computadora.
   // Se revisa cada 5 s si existe debug.on (antes se miraba el disco en cada línea).
@@ -281,33 +273,8 @@ app.whenReady().then(() => {
   updateLauncher(logLine);
   try { kbInit(); } catch (err) { logLine('BASE no pude abrir la carpeta de «Lo que sé»: ' + err.message); kbStore = kbStore || new KbStore(kbDefaultDir()); }
 
-  // ── entrenador: transcribe tu grabación con un motor aparte (no interrumpe la escucha) ──
-  let trainer = null;
-  let trainerReady = null;
-  let decodeSeq = 0;
-  const pendingDecodes = new Map();
-  const getTrainer = () => {
-    if (trainerReady) return trainerReady;
-    trainerReady = new Promise((resolve, reject) => {
-      if (!modelsReady(MODELS_DIR)) return reject(new Error('Faltan los modelos de voz.'));
-      trainer = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-entrenador' });
-      trainer.on('message', m => {
-        if (m.type === 'ready') resolve(trainer);
-        else if (m.type === 'error') reject(new Error(m.error));
-        else if (m.type === 'decoded') { const p = pendingDecodes.get(m.id); if (p) { pendingDecodes.delete(m.id); p(m.text || ''); } }
-      });
-      trainer.on('exit', () => { trainer = null; trainerReady = null; });
-      trainer.postMessage({ type: 'init', modelsDir: MODELS_DIR });
-    });
-    trainerReady.catch(() => { trainerReady = null; });
-    return trainerReady;
-  };
-  ipcMain.handle('stt:decode', async (_e, buf) => {
-    const w = await getTrainer();
-    const id = ++decodeSeq;
-    return new Promise(resolve => { pendingDecodes.set(id, resolve); w.postMessage({ type: 'decode', id, buf }); });
-  });
-  app.on('will-quit', () => { if (trainer) try { trainer.kill(); } catch { /* ya cerrado */ } });
+  // ── entrenador: transcribe tu grabación con el mismo motor ──
+  ipcMain.handle('stt:decode', async (_e, buf) => { await ensureModels(MODELS_DIR); return engine.decode(MODELS_DIR, buf); });
 
   ipcMain.handle('ai:say', (e, id, spanish, context) =>
     ai.sayInEnglish(cfg, spanish, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }));
@@ -334,33 +301,20 @@ app.whenReady().then(() => {
     return file;
   });
 
-  // ── «Mi voz en inglés»: otro motor de voz a texto, solo para tu micrófono ──
-  let voiceWorker = null;
+  // ── «Mi voz en inglés»: tu micrófono, con el mismo motor ──
   let warmTimer = null;
-  const killVoice = () => { if (voiceWorker) { try { voiceWorker.kill(); } catch { /* ya cerrado */ } voiceWorker = null; } };
-  ipcMain.handle('voice:start', e => new Promise(resolve => {
-    killVoice();
+  const killVoice = () => engine.stop('yo');
+  ipcMain.handle('voice:start', async e => {
     ensureClonedVoice();
     net.warm(cfg); // abre las conexiones mientras carga el motor de voz
     clearInterval(warmTimer);
-    warmTimer = setInterval(() => { if (voiceWorker) net.warm(cfg); else clearInterval(warmTimer); }, 45000);
-    if (!modelsReady(MODELS_DIR)) return resolve({ ok: false, error: 'Faltan los modelos de voz.' });
-    const sender = e.sender;
-    const w = utilityProcess.fork(path.join(__dirname, 'stt-worker.js'), [], { serviceName: 'jm-copilot-mi-voz' });
-    voiceWorker = w;
-    let settled = false;
-    w.on('message', m => {
-      if (m.type === 'ready' && !settled) { settled = true; resolve({ ok: true }); }
-      else if (m.type === 'error' && !settled) { settled = true; resolve({ ok: false, error: m.error }); }
-      else if (m.type === 'msg' && !sender.isDestroyed()) sender.send('voice:message', m.msg);
-    });
-    w.on('exit', code => {
-      if (!settled) { settled = true; resolve({ ok: false, error: `el motor de voz se cerró (${code})` }); }
-      if (voiceWorker === w) voiceWorker = null;
-    });
+    warmTimer = setInterval(() => { if (engine.active('yo')) net.warm(cfg); else clearInterval(warmTimer); }, 45000);
+    const sender = e.sender, send = (ch, d) => { if (!sender.isDestroyed()) sender.send(ch, d); };
+    try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); } catch (err) { return { ok: false, error: 'No pude descargar el motor de voz: ' + err.message }; }
     // Modo continuo: corta tu voz en pausas cortitas (0.28 s) para traducir mientras sigues hablando.
-    w.postMessage({ type: 'init', modelsDir: MODELS_DIR, opts: cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts() });
-  }));
+    const opts = cfg.voiceContinuous !== false ? { minSilence: 0.28, maxSpeech: 5, firstInterim: 0.6, interimEvery: 0.5, passNonSpeech: cfg.voicePassLaugh !== false, ...myVoiceOpts() } : myVoiceOpts();
+    return engine.start('yo', MODELS_DIR, opts, m => send('voice:message', m), err => { logLine('MIVOZ motor: ' + err); send('voice:error', err); });
+  });
   // El reconocedor de tu voz (~26 MB) se baja solo la primera vez, sin depender del lanzador.
   let spkDownload = null;
   function ensureSpeakerModel() {
@@ -389,6 +343,7 @@ app.whenReady().then(() => {
     if (lst.LaughDetector.ready(MODELS_DIR)) return;
     const url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/' + lst.LAUGH_DIR + '.tar.bz2';
     const tarPath = path.join(MODELS_DIR, lst.LAUGH_DIR + '.tar.bz2');
+    fs.mkdirSync(MODELS_DIR, { recursive: true });
     logLine('MIVOZ descargando el detector de risa…');
     fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(300000) })
       .then(async r => { if (!r.ok) throw new Error('descarga ' + r.status); fs.writeFileSync(tarPath, Buffer.from(await r.arrayBuffer())); })
@@ -417,10 +372,9 @@ app.whenReady().then(() => {
     w.on('exit', () => resolve({ ok: false, error: 'el motor se cerró' }));
     w.postMessage({ type: 'enroll', id: 1, buf, modelsDir: MODELS_DIR });
   });
-  ipcMain.on('voice:audio', (_e, buf) => { if (voiceWorker) voiceWorker.postMessage({ type: 'audio', buf }); });
+  ipcMain.on('voice:audio', (_e, buf) => engine.audio('yo', buf));
   ipcMain.on('voice:stop', killVoice);
-  ipcMain.on('voice:end', () => { if (voiceWorker) voiceWorker.postMessage({ type: 'end' }); });
-  app.on('will-quit', killVoice);
+  ipcMain.on('voice:end', () => engine.end('yo'));
   // Micrófono predeterminado del sistema ↔ micrófono virtual.
   const setPrev = prev => { cfg = { ...cfg, sysmicPrevious: prev || '' }; saveConfig(); };
   let beatTimer = null;
@@ -460,6 +414,13 @@ app.whenReady().then(() => {
     const t0 = Date.now();
     let seg = 0, firstAudio = 0;
     const jobs = [];
+    // «Responder por mí» en una llamada en español: se dice tal cual, con tu voz, sin pasarlo al inglés.
+    if (opts.raw) {
+      const rawCfg = { ...cfg, ttsLang: 'es', elevenModel: 'eleven_flash_v2_5' };
+      send('voice:seg', { seg: 0, en: spanish });
+      try { await tts.synthesizeStream(rawCfg, spanish, u => { if (!firstAudio) firstAudio = Date.now() - t0; send('voice:segAudio', { seg: 0, buf: u }); }, { pcm: !!opts.pcm }); send('voice:segEnd', { seg: 0 }); return { en: spanish, msAi: 0, msFirstAudio: firstAudio, segs: 1 }; }
+      catch (err) { send('voice:segEnd', { seg: 0, error: err.message }); return { error: err.message, segs: 1 }; }
+    }
     let ttsCfg = opts.speed ? { ...cfg, voiceSpeed: Math.min(1.1, Math.max(0.8, (cfg.voiceSpeed || 1) * opts.speed)) } : cfg;
     let said = String(opts.prevText || ''); // lo ya dicho en inglés, para que la entonación continúe
     if (opts.tone && require('./tts').VOICE_TONES[opts.tone]) ttsCfg = { ...ttsCfg, voiceTone2: opts.tone };

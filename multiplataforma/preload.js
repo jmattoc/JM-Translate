@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceAudio: buf => ipcRenderer.send('voice:audio', buf),
   voiceStop: () => ipcRenderer.send('voice:stop'),
   voiceSysMic: (on, hint) => ipcRenderer.invoke('voice:sysmic', on, hint),
+  onVoiceError: cb => ipcRenderer.on('voice:error', (_e, err) => cb(err)),
+  onEngineProgress: cb => ipcRenderer.on('stt:progress', (_e, text) => cb(text)),
   onVoice: cb => ipcRenderer.on('voice:message', (_e, m) => cb(m)),
   voiceSpeak: (spanish, context) => ipcRenderer.invoke('voice:speak', spanish, context),
   voiceSpeakStream: (id, spanish, context, opts) => ipcRenderer.invoke('voice:speakStream', id, spanish, context, opts),

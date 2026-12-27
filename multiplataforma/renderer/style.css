@@ -60,7 +60,6 @@ menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 1
 .link { cursor: pointer; text-decoration: underline; }
 header { flex-wrap: wrap; }
 header .status { order: 10; flex-basis: 100%; font-size: 12px; }
-header #startBtn { margin-right: auto; }
 .quick { display: flex; gap: 6px; }
 .quick button { flex: 0 0 auto; }
 #sayBtn.rec, #voiceBtn.rec { background: #b3261e; border-color: #b3261e; color: #fff; }
@@ -80,7 +79,6 @@ menu.inline { padding: 0; margin: 4px 0; display: flex; gap: 6px; }
 .clone-text { white-space: pre-wrap; background: #222630; padding: 8px; border-radius: 6px; font: 14px/1.5 inherit; }
 
 /* Modo «Mi voz en inglés»: solo lo esencial — subtítulos de lo que te dicen y tus frases en inglés */
-body.voice-mode.no-suggest #copilotBox { display: none !important; }
 /* Con «Mi voz», la sugerencia se muestra en español grande (la dices en español y sale en inglés) */
 body.voice-mode #copilotBox .es { font-size: 18px; color: #fff; order: -1; }
 body.voice-mode #copilotBox .en, body.voice-mode #copilotBox .pron, body.voice-mode #copilotBox .copilot-actions, body.voice-mode #copilotBox .keys { display: none; }
@@ -104,7 +102,7 @@ body.voice-mode .voice { border: none; padding: 4px 10px; font-size: 13px; }
 .ptt.talking { background: #7a1f1f; border-color: #c94b4b; color: #fff; }
 
 /* Mi voz: pantalla limpia, solo la conversación y el botón Hablar */
-body.voice-mode #sayBtn, body.voice-mode #answerNowBtn, body.voice-mode #prepOpenBtn,
+body.voice-mode #sayBtn, body.voice-mode #prepOpenBtn,
 body.voice-mode #emergency, body.voice-mode #askForm { display: none !important; }
 .vstate .info { cursor: help; opacity: .7; }
 
@@ -120,7 +118,8 @@ body.voice-mode #emergency, body.voice-mode #askForm { display: none !important;
 .line.me.spoken .orig .w.said { background: transparent; color: #9fb8a6; }
 
 #suggestBtn.on { background: #6b5a1e; color: #fff; }
-body:not(.suggest-on) #copilotBox { display: none !important; }
+/* El recuadro lo usan también Jarvis, «Lo que sé», el historial y la práctica: nunca se oculta por tener las sugerencias apagadas. */
+body:not(.suggest-on) #answerNowBtn, body:not(.suggest-on) #askForm { display: none; }
 
 /* Sugerencia en tandas: cada línea se dice de una vez */
 #copilotEs .chunk { padding: 3px 0 3px 10px; border-left: 3px solid #c9a227; margin: 3px 0; }
@@ -163,3 +162,31 @@ dialog input, dialog textarea { width: 100%; box-sizing: border-box; background:
 .kb-folder code { display: inline-block; max-width: 330px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; opacity: .8; }
 .kb-folder-btns { display: flex; gap: 6px; flex-shrink: 0; }
 .kb-folder-btns button { border: 1px solid rgba(127,127,127,.4); border-radius: 6px; padding: 3px 8px; background: none; color: inherit; cursor: pointer; }
+
+/* Barra simple y menú «⋯» */
+.spacer { flex: 1; }
+button.icon { padding: 6px 11px; font-size: 16px; line-height: 1.3; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #7fb3ff; outline-offset: 2px; }
+.more { position: absolute; top: 50px; right: 10px; z-index: 10; width: 270px; background: #1d2027; border: 1px solid #3a3f4b; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.more h4 { margin: 6px 8px 2px; font-size: 12px; font-weight: 600; color: #a0a4ab; }
+.more button { text-align: left; background: none; border-color: transparent; padding: 8px; }
+.more button:hover { background: #2a2e37; }
+.quick { flex-wrap: wrap; align-items: center; }
+.quick:not(:has(> :not(.hidden):not(#modeChips):not(#answerNowBtn), .chip)) { display: none; }
+.chips { display: contents; }
+.chip { font-size: 12px; padding: 3px 9px; border-radius: 12px; background: #2b3a4d; border-color: #46607d; }
+button.kb-badge { border: 0; }
+.copilot { position: relative; max-height: 45vh; overflow-y: auto; flex-shrink: 0; }
+.copilot .hint { padding-right: 24px; }
+.copilot .close { position: absolute; top: 6px; right: 6px; border: 0; background: none; padding: 2px 7px; color: #c8c8c8; }
+.lines:empty::before { content: 'Pulsa «Escuchar» para ver en español lo que dicen.\A Pulsa «Mi voz en inglés» para hablar en español y que te oigan en inglés.\A En «Lo que sé» van las notas de cada cliente, para que la IA responda con ellas.'; white-space: pre-line; line-height: 2; color: #a0a4ab; margin: auto; max-width: 420px; }
+.lines:empty::after { content: none; }
+details { border-top: 1px solid #3a3f4b; margin-top: 10px; padding-top: 8px; }
+summary { cursor: pointer; font-size: 14px; padding: 4px 0; }
+dialog label.check input { flex-shrink: 0; }
+#settingsForm > menu:last-child { position: sticky; bottom: -16px; background: #1d2027; padding: 10px 0; margin: 12px 0 -16px; }
+.kb-name { padding-left: 24px; }
+.kb-name.hidden { display: none; }
+menu.inline { flex-wrap: wrap; justify-content: flex-start; }
+menu.inline button, #kbOkAll { white-space: nowrap; }
+.copilot[data-from="kb"] .copilot-actions { display: none; }

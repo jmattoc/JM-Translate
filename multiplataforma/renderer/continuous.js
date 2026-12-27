@@ -169,10 +169,10 @@ function onContMessage(m) {
 }
 
 /** Envía un pedazo: se traduce siguiendo lo anterior y su voz se pone en la cola, pegada a lo que ya suena. */
-function contSend(text) {
+function contSend(text, raw = false) { // raw: respuesta de «Responder por mí» que se dice en español, sin traducir
   clearTimeout(cont.timer);
   if (!text || !voice.on || !cont.player) return;
-  if (window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
+  if (!raw && window.kbIntercept) { text = window.kbIntercept(text); if (!text) return; } // «Oye Jarvis…»: no se traduce
   if (window.kbHear) window.kbHear('me', text);
   // No traducir dos veces lo mismo cuando el reconocedor manda trozos que se pisan.
   if (cont.lastEs && Date.now() - cont.lastEsAt < 15000) {
@@ -206,7 +206,7 @@ function contSend(text) {
   const id = ++streamSeq;
   const job = { segs: [], finished: false, result: null, waiters: [], notify() { this.waiters.splice(0).forEach(f => f()); } };
   streamJobs.set(id, job);
-  window.jmc.voiceSpeakStream(id, text, context, { pcm: true, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
+  window.jmc.voiceSpeakStream(id, text, context, raw ? { pcm: true, raw: true } : { pcm: true, prev, prevText, speed, tone: style.tone }).catch(err => ({ error: err.message }))
     .then(r => { job.result = r; job.finished = true; job.notify(); });
   // La cola solo ordena: cada pedazo se agrega al reproductor apenas llega su audio, sin esperar a que suene el anterior.
   voice.queue = voice.queue.then(async () => {

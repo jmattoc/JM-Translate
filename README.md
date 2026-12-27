@@ -10,7 +10,7 @@ Traducción de voz bidireccional en vivo **Español ↔ Inglés** para entrevist
 
 ## Versión multiplataforma (Windows y Mac)
 
-[multiplataforma/](multiplataforma/README.md): **JM Copilot**, ventana flotante con subtítulos en español y copiloto IA. No envía voz; funciona en Mac y Windows.
+[multiplataforma/](multiplataforma/README.md): **JM Copilot**, asistente multifuncional para reuniones: subtítulos en español, tu voz en inglés en tiempo real y una base de conocimiento por cliente. Funciona en Mac y Windows.
 
 ## Documentación
 

@@ -93,6 +93,21 @@ function prosody(samples, text) {
 
 const msg = (text, isFinal) => ({ type: 'Results', is_final: isFinal, speech_final: false, channel: { alternatives: [{ transcript: text }] } });
 
+/** El motor de voz a texto (Parakeet). Es lo que más memoria usa: se carga UNA vez y lo comparten todos los canales. */
+function createRecognizer(modelsDir, sherpa = require('sherpa-onnx-node'), threads = STT_THREADS) {
+  const p = modelPaths(modelsDir);
+  return new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: RATE, featureDim: 80 },
+    modelConfig: {
+      transducer: { encoder: p.encoder, decoder: p.decoder, joiner: p.joiner },
+      tokens: p.tokens,
+      numThreads: threads,
+      provider: 'cpu',
+      modelType: 'nemo_transducer',
+    },
+  });
+}
+
 class LocalStt {
   // opts.minSilence: segundos de silencio para cortar un pedazo (0.4 normal; ~0.28 en modo continuo).
   // opts.firstInterim: segundos de voz antes del primer texto provisional (sirve para detectar rápido que el otro habla).
@@ -111,16 +126,8 @@ class LocalStt {
     this.print = null;
     if (this.myPrint) { try { this.print = new VoicePrint(modelsDir, sherpa); } catch (err) { this.myPrint = null; this.printError = err.message; } }
     this.interimCount = 0;
-    this.recognizer = new sherpa.OfflineRecognizer({
-      featConfig: { sampleRate: RATE, featureDim: 80 },
-      modelConfig: {
-        transducer: { encoder: p.encoder, decoder: p.decoder, joiner: p.joiner },
-        tokens: p.tokens,
-        numThreads: opts.threads || STT_THREADS,
-        provider: 'cpu',
-        modelType: 'nemo_transducer',
-      },
-    });
+    this.recognizer = opts.recognizer || createRecognizer(modelsDir, sherpa, opts.threads); // compartido entre canales: ~650 MB menos
+    this.lagging = false; // true: vamos atrasados, se saltan los textos provisionales
     this.vad = new sherpa.Vad({
       sileroVad: { model: p.vad, threshold: 0.5, minSpeechDuration: 0.25, minSilenceDuration: opts.minSilence || 0.4, maxSpeechDuration: opts.maxSpeech || 6, windowSize: 512 },
       sampleRate: RATE,
@@ -167,7 +174,7 @@ class LocalStt {
     }
     this.pending = all.slice(off);
 
-    if (this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? this.interimEvery : this.firstInterim)) {
+    if (!this.lagging && this.speechLen > 0 && this.sinceInterim >= (this.interimCount ? this.interimEvery : this.firstInterim)) {
       this.sinceInterim = 0;
       this.interimCount++;
       const samples = concat(this.speech, this.speechLen);
@@ -331,4 +338,4 @@ function concat(chunks, len) {
   return out;
 }
 
-module.exports = { LocalStt, VoicePrint, LaughDetector, LAUGH_DIR, cosine, prosody, isNonSpeech, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };
+module.exports = { LocalStt, createRecognizer, VoicePrint, LaughDetector, LAUGH_DIR, cosine, prosody, isNonSpeech, modelsReady, modelPaths, MODEL_DIR_NAME, SPEAKER_MODEL };

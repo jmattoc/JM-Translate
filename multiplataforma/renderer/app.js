@@ -151,6 +151,7 @@ function stop() {
   teardown();
   $('startBtn').textContent = 'Escuchar';
   setStatus('Detenido');
+  if (window.kbLearnNow) window.kbLearnNow(); // terminó la llamada: lo último que se habló también se resume
 }
 
 function teardown() {
@@ -242,7 +243,8 @@ function addLine(original) {
 }
 
 function maybeAskCopilot(question, context) {
-  if (!cfg.copilot || !cfg.aiSuggest) return; // solo con «💡 IA» activado
+  if (!cfg.copilot || !cfg.aiSuggest) return; // solo con «💡 Sugerirme respuestas» activado
+  if (window.voiceActive && cfg.voiceSuggest === false) return;
   if (question.split(/\s+/).filter(Boolean).length < MIN_QUESTION_WORDS) return; // «Okay», «Thanks»…
   askCopilot(question, context);
 }
@@ -259,6 +261,7 @@ function showAnswer(r) {
 
 async function askCopilot(question, context) {
   const id = ++copilotRequest;
+  $('copilotBox').dataset.from = 'ia';
   $('copilotBox').classList.remove('hidden');
   $('copilotHint').textContent = 'Copiloto pensando…';
   showAnswer({});
@@ -356,6 +359,7 @@ async function generatePrep() {
 
 window.addEventListener('DOMContentLoaded', async () => {
   cfg = await window.jmc.getConfig();
+  window.jmc.onEngineProgress(text => setStatus(text)); // primera vez: descarga del motor
   window.jmc.onStt(onDeepgram, err => { if (session && session.local) { teardown(); scheduleRetry('Motor de voz: ' + err + '.'); } });
   $('startBtn').onclick = () => (session || wantListening ? stop() : start());
   $('settingsBtn').onclick = openSettings;
@@ -383,22 +387,23 @@ window.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ── 📷 Ver pantalla ──
+const SCREEN_TEXT = '📷 Usar lo que se ve en pantalla';
 let screenTimer = null;
 async function captureScreenNow() {
   const b = document.getElementById('screenBtn');
-  b.textContent = '📷…';
+  b.textContent = '📷 …';
   const r = await window.jmc.captureScreen();
-  if (!r.ok) { b.textContent = '📷'; b.title = 'No pude ver la pantalla: ' + r.error; return; }
+  if (!r.ok) { b.textContent = SCREEN_TEXT; b.title = 'No pude ver la pantalla: ' + r.error; return; }
   b.classList.add('on');
   let left = 180;
   clearInterval(screenTimer);
-  const tick = () => { b.textContent = `📷 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (--left < 0) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = '📷'; } };
+  const tick = () => { b.textContent = `📷 Pantalla ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; if (--left < 0) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = SCREEN_TEXT; } };
   tick();
   screenTimer = setInterval(tick, 1000);
 }
 document.getElementById('screenBtn').addEventListener('click', () => {
   const b = document.getElementById('screenBtn');
-  if (b.classList.contains('on')) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = '📷'; window.jmc.clearScreen(); return; }
+  if (b.classList.contains('on')) { clearInterval(screenTimer); b.classList.remove('on'); b.textContent = SCREEN_TEXT; window.jmc.clearScreen(); return; }
   captureScreenNow();
 });
 window.jmc.onScreenHotkey(captureScreenNow);
@@ -409,7 +414,8 @@ function applySuggest() {
   document.body.classList.toggle('suggest-on', on);
   const b = document.getElementById('suggestBtn');
   b.classList.toggle('on', on);
-  b.textContent = on ? '💡 IA activa' : '💡 IA';
+  b.textContent = on ? '💡 Sugerencias activas' : '💡 Sugerirme respuestas';
+  if (!on && $('copilotBox').dataset.from === 'ia') $('copilotBox').classList.add('hidden');
 }
 document.getElementById('suggestBtn').addEventListener('click', async () => {
   cfg = await window.jmc.setConfig({ aiSuggest: !cfg.aiSuggest });

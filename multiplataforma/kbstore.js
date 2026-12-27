@@ -37,7 +37,7 @@ function noteLine(n) {
   const meta = [`id:${n.id}`];
   if (n.until) meta.push(`hasta:${day(n.until)}`);
   if (n.source && SRC_OUT[n.source]) meta.push(`de:${SRC_OUT[n.source]}`);
-  if (n.source === 'meeting' && !n.confirmed) meta.push('revisar');
+  if (n.source === 'meeting' && !n.confirmed) { meta.push('revisar'); if (n.replaces) meta.push(`reemplaza:${n.replaces}`); }
   if (n.at) meta.push(`el:${day(n.at)}`);
   const text = String(n.text || '').replace(/\r?\n+/g, ' ').replace(/<!--|-->/g, '').trim();
   return `- ${text} <!-- ${meta.join(' ')} -->`;
@@ -67,7 +67,7 @@ function parseFile(text, ctxId) {
     let at = null;
     if (meta.el && /^\d{4}-\d{2}-\d{2}$/.test(meta.el)) { const [y, mo, d] = meta.el.split('-').map(Number); at = new Date(y, mo - 1, d, 12).getTime(); }
     const source = SRC_IN[meta.de] || 'typed';
-    notes.push({ id: meta.id || 'h-' + hash(ctxId + '|' + textN), text: textN, until, at, source, confirmed: source === 'meeting' ? !meta.revisar : undefined, ctx: ctxId });
+    notes.push({ id: meta.id || 'h-' + hash(ctxId + '|' + textN), text: textN, until, at, source, confirmed: source === 'meeting' ? !meta.revisar : undefined, ctx: ctxId, ...(meta.revisar && meta.reemplaza ? { replaces: meta.reemplaza } : {}) });
   }
   return { name, notes };
 }

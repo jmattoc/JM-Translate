@@ -651,6 +651,7 @@ function initVoice() {
   $('pttBtn').addEventListener('pointerleave', () => { if (pressAt && !wasTalking && Date.now() - pressAt > 350) pttUp(); pressAt = 0; });
   window.jmc.onPttHold(down => (down ? pttDown() : pttUp()));
   window.jmc.onVoice(onVoiceMessage);
+  window.jmc.onVoiceError(err => { if (voice.on) stopVoice().then(() => voiceUi('Se detuvo el motor de voz (' + err + '). Pulsa «Mi voz en inglés» para volver a empezar.', 'error')); });
   $('settingsBtn').addEventListener('click', () => loadVoiceSettings());
   $('settings').addEventListener('close', () => { if ($('settings').returnValue === 'save') setTimeout(saveVoiceSettings, 50); });
   $('voiceTestBtn').onclick = testVoice;

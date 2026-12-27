@@ -476,14 +476,15 @@ Answer in Latin American Spanish, spoken style, 1–3 short sentences, straight 
 }
 /** Aprender de la conversación: datos útiles para después (decisiones, fechas, compromisos), sin repetir lo que ya sabe. */
 function buildLearnRequest(lines, notes, model, now = new Date()) {
-  const list = (notes || []).map(n => `- ${n.text}`).join('\n') || '(none)';
+  const list = (notes || []).map((n, i) => `${i}. ${n.text}`).join('\n') || '(none)';
   const convo = (lines || []).map(l => `${l.who === 'me' ? 'Javier' : 'Other'}: ${l.text}`).join('\n');
   const system = `You help Javier remember his work conversations. It is ${nowEs(now)}.
 Already known (do not repeat): 
 ${list}
 
 From the conversation, extract only concrete facts useful later: decisions, agreed dates or deadlines, commitments (who does what), names and roles, project facts, numbers. Skip small talk, opinions and anything uncertain. Write each fact in Spanish, short, self-contained, with absolute dates. Do not include passwords, card numbers or personal sensitive data.
-Reply ONLY with a JSON array (can be empty): [{"text":"...","scope":"today|week|always"}]. At most 5 items.`;
+If a fact updates or corrects one of the known notes (for example, a date that moved), add "replaces" with that note's number and write the full updated fact.
+Reply ONLY with a JSON array (can be empty): [{"text":"...","scope":"today|week|always","replaces":<number, optional>}]. At most 5 items.`;
   return { model, max_tokens: 500, thinking: NO_THINK, system: [{ type: 'text', text: system }], messages: [{ role: 'user', content: convo || '(empty)' }] };
 }
 async function learnFromConversation(cfg, lines, notes) {
