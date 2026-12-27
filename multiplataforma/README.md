@@ -103,3 +103,15 @@ Para que la conversación fluya como con un intérprete humano, con tu voz clona
 - **Alcanza si se atrasa.** Si hay más de 2.5 s de voz en cola, el siguiente pedazo sale un 8–15 % más rápido (sin cambiar el tono).
 - **Se calla si te interrumpen.** Si la otra persona empieza a hablar (≥ 2 palabras, que no sean tu propia voz volviendo), tu voz baja suavecito y se calla en ~0.5–1 s; lo pendiente se descarta.
 - No hace falta pulsar para hablar. Se apaga en Ajustes → «Modo continuo (sin huecos)». **Usa audífonos.**
+
+## Versiones del español, para comparar
+
+Ninguna se borró: están en el historial de Git (`git checkout <versión>` para volver a una).
+
+| Versión | Qué tiene |
+| --- | --- |
+| `724a58f` | Voz elegida (opción 5), con ritmo y entusiasmo |
+| `4d8234f` | + filtro de eco por sonido |
+| `10300f0` | + reconocedor fijo en español, frases unidas |
+| `d3143ac` | + prueba de voz, aviso de audífonos, menos retraso |
+| `6a9a253` | + cortes en pausas reales, sin palabras repetidas, se acomoda a los audífonos |
