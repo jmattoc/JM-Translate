@@ -394,4 +394,32 @@ function compareWords(expected, heard) {
   return { words, score: Math.round(100 * ok.filter(Boolean).length / counted) };
 }
 
-module.exports = { buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };
+// ── «Lo que sé»: tus notas (base de conocimiento) y responder por ti ──
+// Solo responde con lo que está en tus notas: si no lo cubren, found=false y no dice nada.
+function buildKbRequest(question, context, notes, model, now = new Date()) {
+  const when = now.toLocaleString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const list = (notes || []).map(n => `- ${n.text}${n.at ? ` (anotado el ${new Date(n.at).toLocaleDateString('es-PE')})` : ''}`).join('\n');
+  const recent = (context || []).slice(-6).map(c => `- ${c}`).join('\n');
+  const system = `You speak on behalf of Javier in a live call. Right now it is ${when}.
+Javier's notes (the ONLY facts you may use):
+${list || '(no notes)'}
+
+Rules:
+- If the other person is asking or telling Javier something that these notes clearly answer, reply as Javier: first person, natural spoken Latin American Spanish, warm and brief (1–2 short sentences).
+- Never invent facts, dates, prices, names, promises or commitments that are not in the notes. Do not agree to new things.
+- If the notes do not clearly answer it, if it is not addressed to Javier, or if it is small talk, return found=false.
+Reply ONLY with JSON: {"found": true|false, "answer": "...", "why": "which note you used, in a few words"}`;
+  const user = (recent ? `Earlier in the call:\n${recent}\n\n` : '') + `The other person just said: ${question}`;
+  return { model, max_tokens: 300, thinking: NO_THINK, system: [{ type: 'text', text: system }], messages: [{ role: 'user', content: user }] };
+}
+async function answerFromKb(cfg, question, context, notes) {
+  const t0 = Date.now();
+  if (!notes || !notes.length) return { found: false, ms: 0 };
+  const text = await callClaude(cfg.anthropicKey, buildKbRequest(question, context, notes, cfg.model), 12000, 2500);
+  let r = {};
+  try { r = JSON.parse(String(text).slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch { r = { found: false }; }
+  const answer = String(r.answer || '').trim();
+  return { found: !!r.found && !!answer, answer, why: r.why || '', ms: Date.now() - t0 };
+}
+
+module.exports = { buildKbRequest, answerFromKb, buildCopilotRequest, buildTranslateRequest, buildPrepRequest, parseCopilotReply, parseJsonArray, copilot, translate, prepare, summarize, feedback, compareWords, sayInEnglish, speakAs, speakAsStream, daily, buildVoiceRequest, GLOSSARY, looksSpanish };

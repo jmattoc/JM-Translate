@@ -205,3 +205,41 @@ test('prosodia: cambios suaves de velocidad y el mismo tono siempre', () => {
   assert.ok(fast.speed <= 1.06, 'no más de 6 % más rápido');
   assert.strictEqual(fast.tone, 'calm');
 });
+
+test('Lo que sé: las notas «solo hoy» vencen a medianoche; «siempre» no vence', () => {
+  const { kbUntil, kbActive, kbUntilLabel } = require('../renderer/kb');
+  const now = new Date(2026, 11, 26, 22, 0);
+  const today = kbUntil('today', now);
+  assert.strictEqual(new Date(today).getDate(), 26);
+  assert.strictEqual(new Date(today).getHours(), 23);
+  assert.strictEqual(kbUntil('always', now), null);
+  const notes = [{ id: 'a', text: 'hoy no voy', until: today }, { id: 'b', text: 'mi correo', until: null }];
+  assert.deepStrictEqual(kbActive(notes, today - 1).map(n => n.id), ['a', 'b']);
+  assert.deepStrictEqual(kbActive(notes, today + 1).map(n => n.id), ['b']); // al día siguiente ya no está
+  assert.strictEqual(kbUntilLabel({ until: null }), 'siempre');
+});
+
+test('Lo que sé: la IA recibe tus notas y la hora, y solo responde si están ahí', async () => {
+  const ai = require('../ai');
+  const body = ai.buildKbRequest('Will you join the 4pm meeting today?', [], [{ text: 'Hoy no puedo ir a la reunión de las 4', at: Date.now() }], 'm', new Date(2026, 11, 26, 15, 0));
+  assert.match(body.system[0].text, /Hoy no puedo ir a la reunión de las 4/);
+  assert.match(body.system[0].text, /diciembre de 2026/);
+  assert.match(body.system[0].text, /Never invent/);
+  let reply = '{"found": true, "answer": "Hoy no voy a poder estar, lo siento.", "why": "nota de hoy"}';
+  const s = await server((req, res) => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ content: [{ type: 'text', text: reply }] })); }); });
+  process.env.JMC_ANTHROPIC_URL = `http://127.0.0.1:${s.address().port}/v1/messages`;
+  delete require.cache[require.resolve('../ai')];
+  const ai2 = require('../ai');
+  const notes = [{ text: 'Hoy no puedo ir a la reunión de las 4' }];
+  let r = await ai2.answerFromKb({ anthropicKey: 'k', model: 'm' }, 'Will you join the meeting at 4?', [], notes);
+  assert.strictEqual(r.found, true);
+  assert.strictEqual(r.answer, 'Hoy no voy a poder estar, lo siento.');
+  reply = '{"found": false, "answer": ""}';
+  r = await ai2.answerFromKb({ anthropicKey: 'k', model: 'm' }, 'What is the budget?', [], notes);
+  assert.strictEqual(r.found, false);
+  r = await ai2.answerFromKb({ anthropicKey: 'k', model: 'm' }, 'Anything?', [], []);
+  assert.strictEqual(r.found, false, 'sin notas no pregunta a la IA');
+  s.closeAllConnections(); s.close();
+  delete process.env.JMC_ANTHROPIC_URL;
+  delete require.cache[require.resolve('../ai')];
+});

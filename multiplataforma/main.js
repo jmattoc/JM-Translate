@@ -38,6 +38,9 @@ const DEFAULTS = {
   hearSpanish: false,        // escuchar en tus audífonos, en español, lo que dice el otro (además de los subtítulos). Apagado por defecto
   onlyMyVoice: true,         // «Solo traducir mi voz»: con tu huella de voz registrada, otra persona que se cuele por el micrófono no se traduce
   voicePrint: null,          // tu huella de voz (se registra en Ajustes)
+  kbNotes: [],               // «Lo que sé»: tus notas para que la IA responda (cada una puede vencer hoy o en una semana)
+  kbSuggest: true,           // mostrar en pantalla la respuesta cuando te preguntan algo que está en tus notas
+  kbAutoAnswer: false,       // «Responder por mí»: contesta con tu voz, solo con lo que está en tus notas
   voiceBargeIn: true,        // en modo continuo, tu voz traducida se calla si la otra persona empieza a hablar
   voiceContinuous: true,     // modo continuo: traduce por pedazos que se entienden solos, audio seguido sin huecos, se calla si el otro habla
   voicePTT: true,
@@ -533,6 +536,11 @@ app.whenReady().then(() => {
   ipcMain.handle('screen:clear', () => { screenShot = null; return true; });
   ipcMain.handle('ai:copilot', (e, id, question, context) =>
     ai.copilot(cfg, question, context, partial => { if (!e.sender.isDestroyed()) e.sender.send('ai:copilot-partial', id, partial); }, freshScreen()));
+  ipcMain.handle('kb:answer', async (_e, question, context) => {
+    const now = Date.now();
+    const notes = (cfg.kbNotes || []).filter(n => !n.until || n.until > now);
+    return ai.answerFromKb(cfg, question, context, notes);
+  });
   ipcMain.handle('ai:prepare', async () => {
     const prep = await ai.prepare(cfg);
     cfg = { ...cfg, prep };

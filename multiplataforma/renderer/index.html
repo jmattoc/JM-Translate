@@ -14,6 +14,8 @@
     <button id="answerNowBtn" title="Pedir la respuesta ya, sin esperar la pausa (Cmd/Ctrl+Option+K)">⚡ Responder</button>
     <button id="meetingBtn" title="Modo reunión: revisa que todo esté listo y no guarda lo que se dice ni graba la conversación">🛡</button>
     <span id="recBadge" class="rec-badge hidden" title="Se está grabando la conversación (Ajustes → Mi voz)">⏺ GRABANDO</span>
+    <button id="kbBtn" title="🧠 Lo que sé: dile a la IA lo que debe saber hoy y, si quieres, que responda por ti">🧠</button>
+    <span id="kbBadge" class="kb-badge hidden" title="La IA responde por ti con tu voz, solo con lo que está en «Lo que sé». Toca para cambiarlo.">🗣 Respondiendo por ti</span>
     <button id="suggestBtn" title="Sugerencias de respuesta por IA: actívalo cuando las quieras">💡 IA</button>
     <button id="screenBtn" title="Ver pantalla: el copiloto usa lo que se comparte (Jira, diagrama, código) por 3 minutos (Cmd/Ctrl+Option+S)">📷</button>
     <button id="historyOpenBtn" title="Respuestas anteriores y resumen de la entrevista">🕘</button>
@@ -130,6 +132,22 @@
     </form>
   </dialog>
 
+  <dialog id="kb">
+    <h2>🧠 Lo que sé</h2>
+    <p class="note">Cuéntale a la IA lo que debe saber. Cuando alguien te pregunte algo que está aquí, te muestra la respuesta y, si quieres, responde por ti con tu voz.</p>
+    <div class="kb-add">
+      <textarea id="kbText" rows="3" placeholder="Ej.: Hoy no voy a poder estar en la reunión de las 4. La reemplazo el lunes a las 10."></textarea>
+      <div class="kb-row">
+        <label class="kb-scope">Vale: <select id="kbScope"><option value="today">solo hoy</option><option value="week">esta semana</option><option value="always">siempre</option></select></label>
+        <button id="kbAddBtn" type="button" class="primary">＋ Agregar</button>
+      </div>
+    </div>
+    <ul id="kbList" class="kb-list"></ul>
+    <label class="check"><input id="kbSuggest" type="checkbox"> <span>💬 Mostrarme en pantalla la respuesta cuando me pregunten algo que está aquí</span></label>
+    <label class="check"><input id="kbAutoAnswer" type="checkbox"> <span><b>🗣 Responder por mí</b> con mi voz, sin preguntarme. Solo usa lo que está aquí: si no lo sabe, se queda callado. Necesita «Mi voz» encendida.</span></label>
+    <menu><button id="kbCloseBtn" type="button" class="primary">Listo</button></menu>
+  </dialog>
+
   <dialog id="meeting">
     <h2>🛡 Modo reunión</h2>
     <p class="note">Con el modo reunión activo no se guarda lo que se dice (solo tiempos y errores) y no se graba la conversación.</p>
@@ -190,6 +208,7 @@
   <script src="practice.js"></script>
   <script src="voice.js"></script>
   <script src="continuous.js"></script>
+  <script src="kb.js"></script>
   <script src="trainer.js"></script>
 </body>
 </html>

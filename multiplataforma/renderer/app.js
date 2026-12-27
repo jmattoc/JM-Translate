@@ -196,7 +196,12 @@ function onDeepgram(msg) {
   for (const ev of state.handle(msg)) {
     if (ev.type === 'interim') { $('interim').textContent = ev.text; if (window.noteSystemAudio) window.noteSystemAudio(ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); }
     else if (ev.type === 'final') { $('interim').textContent = ''; if (window.isOwnVoiceEcho && window.isOwnVoiceEcho(ev.text)) { window.jmc.log('OIDO (mi voz, omitido) ' + ev.text); continue; } if (window.isEsEcho && window.isEsEcho(ev.text)) { window.jmc.log('OIDO (voz en español, omitido) ' + ev.text); continue; } window.jmc.log('OIDO ' + ev.text); if (window.onOtherSpeech) window.onOtherSpeech(ev.text); recordHeard(ev.text); if (window.noteSystemAudio) window.noteSystemAudio(ev.text); addLine(ev.text); }
-    else if (ev.type === 'turn-end') maybeAskCopilot(ev.question, ev.context);
+    else if (ev.type === 'turn-end') {
+      // Primero «Lo que sé» (tus notas); si no lo cubren, el copiloto de siempre.
+      const q = ev.question, c = ev.context;
+      if (window.kbOnQuestion) window.kbOnQuestion(q, c).then(done => { if (!done) maybeAskCopilot(q, c); });
+      else maybeAskCopilot(q, c);
+    }
   }
 }
 

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('jmc', {
   openCaptureSettings: () => ipcRenderer.invoke('capture:open-settings'),
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: patch => ipcRenderer.invoke('config:set', patch),
+  kbAnswer: (question, context) => ipcRenderer.invoke('kb:answer', question, context),
   translate: text => ipcRenderer.invoke('ai:translate', text),
   copilot: (id, question, context) => ipcRenderer.invoke('ai:copilot', id, question, context),
   captureScreen: () => ipcRenderer.invoke('screen:capture'),
