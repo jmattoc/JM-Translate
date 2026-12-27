@@ -182,6 +182,10 @@ function onContMessage(m) {
     if (m.is_final) { cont.early.reset(); $('voiceInterim').textContent = ''; }
     return;
   }
+  if (m.pcm && cfg.voiceLang === 'es' && (m.is_final || m.guess)) {
+    const own = dropHeardEdge(text, heardRecently.filter(h => Date.now() - h.t < 9000).map(h => h.words), (from, to) => !!window.echoGuard.check(m.pcm.subarray(Math.floor(from * m.pcm.length), Math.ceil(to * m.pcm.length)), 1));
+    if (own !== text) { if (m.is_final) window.jmc.log(`MIVOZ quité lo que dijo el otro [${text}] → [${own}]`); text = own; if (!text) { if (m.is_final) cont.early.reset(); return; } }
+  }
   if (contNatural() && !(looksEnglish(text) && text.split(/\s+/).length >= 4)) return contNaturalMessage(m, text);
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;
@@ -317,8 +321,10 @@ function contLaughEs(m) {
 /** El ritmo y el entusiasmo de quien habla pasan a la voz en español, cambiando de a poco entre frases. */
 function contStyle(m, text) {
   if (!m.pcm) return;
-  const s = speechStyle(m.pcm, text, cont.esRef || 15, !!m.laughing), p = cont.es || { speed: 1, lively: 0.4 };
-  cont.es = { speed: Math.round((p.speed * 0.35 + s.speed * 0.65) * 100) / 100, lively: Math.round((p.lively * 0.35 + s.lively * 0.65) * 100) / 100 };
+  const p = cont.es || { speed: 1, lively: 0.4 }, now = Date.now(), going = now - (cont.styleAt || 0) < 3500; cont.styleAt = now;
+  if (m.pcm.length < 16000 * 1.3 && !m.laughing) { cont.es = p; return; } // un pedacito corto no dice cómo habla la persona
+  const own = ownStyle(speechStyle(m.pcm, text, cont.esRef || 15, !!m.laughing), cont.own, cont.esRef || 15, text, !!m.laughing); cont.own = own.base;
+  cont.es = easeStyle(p, own.style, going && !m.laughing);
 }
 /** Pide ya la voz de lo que parece el final de la frase. Suena solo si la frase termina exactamente así. */
 function contGuess(text) {

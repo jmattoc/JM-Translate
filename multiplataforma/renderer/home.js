@@ -55,8 +55,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const home = !voice.on && !$('lines').firstElementChild;
     $('whoBtn').textContent = onlyMe() ? '👤 Habla solo yo' : '👥 Habla cualquiera';
     for (const id of ['langBtn', 'whoBtn']) $(id).classList.toggle('hidden', home);
-    $('motorBtn').textContent = cfg.micEngine === 'deepgram' ? '☁ Entiende: Deepgram' : '🧠 Entiende: tu computadora';
-    $('motorBtn').classList.toggle('hidden', !cfg.deepgramKey || lang() !== 'es' || onlyMe());
+    $('motorSel').value = cfg.micEngine === 'deepgram' ? 'deepgram' : 'local';
+    $('motorBox').classList.toggle('hidden', !cfg.deepgramKey || lang() !== 'es' || onlyMe());
     if (!voice.on || !onlyMe()) $('otherVoice').classList.add('hidden');
   };
 
@@ -238,8 +238,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('cmpClose').onclick = () => $('compare').close();
     window.jmc.onCompareStep(d => { $('cmpMsg').textContent = `Preparando las opciones… ${d.done} de ${d.total}`; });
     $('replayBtn').onclick = () => window.replayLast();
-    $('motorBtn').onclick = async () => {
-      cfg = await window.jmc.setConfig({ micEngine: cfg.micEngine === 'deepgram' ? 'local' : 'deepgram' }); renderHome();
+    $('motorSel').options[0].textContent = `Tu ${mac ? 'Mac' : 'computadora'} (gratis)`;
+    $('motorSel').onchange = async () => {
+      cfg = await window.jmc.setConfig({ micEngine: $('motorSel').value }); renderHome();
       if (voice.on && !voice.starting) { await stopVoice(); const p = startVoice(); renderHome(); await p; renderHome(); }
     };
     $('langBtn').onclick = () => setLang(lang() === 'en' ? 'es' : 'en');

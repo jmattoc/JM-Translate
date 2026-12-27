@@ -90,9 +90,9 @@ class MicStream {
     if (m.is_final) { this.words.push(...list); this.interim = []; if (this.words.length > 400) this.words.splice(0, 200); } else this.interim = list;
     if (m.from_finalize) this.flushed = this.covered;
   }
-  /** Texto de Deepgram entre dos puntos del audio. Incluye lo que oyó justo antes y el detector local dejó afuera. */
+  /** Texto de Deepgram entre dos puntos del audio. */
   between([from, to]) {
-    const start = Math.max(this.used, from - RATE * 1.5), mid = x => (x.a + x.b) / 2;
+    const start = Math.max(this.used, from - RATE * 0.4), mid = x => (x.a + x.b) / 2;
     const got = [...this.words, ...this.interim].filter(x => mid(x) >= start && mid(x) < to + RATE * 0.12);
     if (got.length) this.lastMid = mid(got[got.length - 1]);
     return got.map(x => x.w).join(' ').trim();
@@ -115,6 +115,8 @@ class MicStream {
       if (text && m.is_final && count(text) < count(mine) * 0.75 && !looksEnglish(mine)) { this.log(`Deepgram trajo menos palabras [${text}]`); text = ''; }
       // Hasta la última palabra que salió: si una llega tarde, va en la frase siguiente en vez de perderse.
       if (m.is_final) this.used = text ? this.lastMid + 1 : end - RATE * 0.1;
+      // «Ajá», «mm» de fondo que Deepgram pega a la frase y el otro motor no oyó como palabra: fuera.
+      if (text && !/\baj[aá]\b/i.test(mine)) text = text.replace(/^(?:(?:aj[aá]|mhm|mm+)[.,!? ]*)+/i, '').replace(/[.,!? ]*\b(?:aj[aá]|mhm|mm+)[.,!? ]*$/i, m0 => (/[.?!]/.exec(m0) || [''])[0]);
       if (text) alt.transcript = text;
 else if (ok && m.is_final && !text && /^(yeah|yes|okay|ok|uh|um|mm|hmm|so|oh|you|thank you|bye|what|the)[.,!? ]*$/i.test(mine)) { this.log(`Deepgram no oyó palabras, no sale [${mine}]`); return; }
       if (m.is_final) this.log(`MOTOR ${text ? 'Deepgram' : 'computadora'} (${this.took || 0} ms) [${alt.transcript}]${text ? ` | computadora [${mine}]` : ''}`);

@@ -26,7 +26,7 @@ const DEFAULTS = {
   alwaysOnTop: true,
   copilot: true,
   micEngine: 'local',        // motor de tu micrófono en español: 'local' | 'deepgram'
-  dgMigrated: false,         // quien ya tenía la clave de Deepgram empieza probándolo
+  dgMigrated: 0,             // 2 = ya se volvió al motor de la computadora por defecto
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube
   autoStart: false,          // escuchar apenas se abre (en Ajustes)
   esLive: false,             // experimental: en español, por pedazos mientras hablan. Apagado: con trozos tan cortos salía con acento raro
@@ -86,7 +86,7 @@ let lastCaptureProblem = '';
 function loadConfig() {
   try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch { cfg = { ...DEFAULTS }; }
   if (!cfg.micMigrated) { cfg.micMigrated = true; cfg.voiceAutoMic = false; }
-  if (!cfg.dgMigrated) { cfg.dgMigrated = true; if (cfg.deepgramKey) cfg.micEngine = 'deepgram'; }
+  if (cfg.dgMigrated !== 2) { cfg.dgMigrated = 2; cfg.micEngine = 'local'; } // por defecto, la computadora; Deepgram se elige en el combo
   if (!cfg.liveMigrated) { cfg.liveMigrated = true; cfg.esLive = false; }
   // Si no pegaste un perfil en Ajustes, se usa perfil.txt junto a la app (fuera de Git).
   if (!cfg.profile || !cfg.profile.trim()) {

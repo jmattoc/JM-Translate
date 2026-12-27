@@ -324,3 +324,28 @@ test('EarlyCommit: si el texto final cambia palabras, no repite ni pierde lo que
   assert.strictEqual(c.final('tenía que llevar unos papeles', true), null);
   assert.strictEqual(c.final('al colegio y cuando llegué llovía.'), 'y cuando llegué llovía.');
 });
+
+test('Voz pareja: el estilo cambia de a poco en una misma idea', () => {
+  const { easeStyle } = require('../renderer/transcript');
+  let e = { speed: 1, lively: 0.4 };
+  e = easeStyle(e, { speed: 0.85, lively: 1 }, true); assert.deepStrictEqual(e, { speed: 0.98, lively: 0.48 });
+  e = easeStyle(e, { speed: 1.15, lively: 1 }, false); assert.deepStrictEqual(e, { speed: 1.04, lively: 0.78 });
+});
+test('Lo que dijo el otro se quita del borde de la frase, solo si el sonido también es eco', () => {
+  const { dropHeardEdge } = require('../renderer/transcript');
+  const heard = [['hola', 'rachel', 'como', 'estas']];
+  assert.strictEqual(dropHeardEdge('Hola, hola, Hola, Rachel, ¿cómo estás?', heard, () => true), 'Hola, hola,');
+  assert.strictEqual(dropHeardEdge('Hola, Rachel, ¿cómo estás? Bien, papá.', heard, () => true), 'Bien, papá.');
+  assert.strictEqual(dropHeardEdge('Hola, hola, Hola, Rachel, ¿cómo estás?', heard, () => false), 'Hola, hola, Hola, Rachel, ¿cómo estás?');
+  assert.strictEqual(dropHeardEdge('Voy a comer pan', heard, () => true), 'Voy a comer pan');
+});
+
+test('El entusiasmo se mide contra la propia persona: normal queda como la voz elegida', () => {
+  const { ownStyle } = require('../renderer/transcript');
+  let base; const say = (span, rate, t = '') => { const r = ownStyle({ span, rate }, base, 15, t); base = r.base; return r.style; };
+  for (let i = 0; i < 12; i++) say(13, 15); // una niña: sube y baja mucho siempre
+  assert.ok(Math.abs(say(13, 15).lively - 0.4) < 0.08);
+  assert.ok(say(18, 15).lively > 0.8, 'más alegre que de costumbre');
+  assert.ok(say(13, 20).speed > 1.1, 'más rápido que de costumbre');
+  assert.ok(say(13, 11).speed < 0.92);
+});

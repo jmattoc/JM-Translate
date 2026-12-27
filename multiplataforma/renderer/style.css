@@ -221,3 +221,7 @@ body.voice-mode .copilot { max-height: 32vh; }
 
 .cmp-row { display: flex; gap: 8px; margin: 6px 0; }
 .cmp-row button:first-child { flex: 1; text-align: left; }
+
+#motorBox { display: inline-flex; align-items: center; gap: 6px; }
+#motorBox.hidden { display: none; }
+#motorBox select { width: auto; margin: 0; padding: 2px 4px; font: inherit; }

@@ -283,14 +283,46 @@ function speechStyle(pcm, text, ref = 15, laughing = false) {
   }
   const letters = (String(text || '').match(/\p{L}|\p{N}/gu) || []).length;
   const speed = secs > 0.6 && letters > 8 ? Math.min(1.15, Math.max(0.85, letters / secs / ref)) : 1;
-  let lively = 0.4;
+  let lively = 0.4, span = 0;
   if (notes.length > 8) {
     const s = [...notes].sort((a, b) => a - b), q = p => s[Math.floor((s.length - 1) * p)]; // del 10 al 90 %: los errores de tono no cuentan
-    lively = Math.min(1, Math.max(0, (q(0.9) - q(0.1) - 3) / 8));
+    span = q(0.9) - q(0.1);
+    lively = Math.min(1, Math.max(0, (span - 3) / 8));
   }
   if (/[¡!]/.test(text)) lively = Math.min(1, lively + 0.2);
   if (laughing) lively = 1;
-  return { speed: Math.round(speed * 100) / 100, lively: Math.round(lively * 100) / 100, letters };
+  return { speed: Math.round(speed * 100) / 100, lively: Math.round(lively * 100) / 100, letters, span, rate: secs > 0.6 && letters > 8 ? letters / secs : 0 };
+}
+
+/**
+ * Cada quien tiene su tono y su ritmo: una niña sube y baja más que un adulto sin estar eufórica. Se compara a la persona consigo misma:
+ * hablando como siempre, la voz sale igual a la elegida; más alegre o más rápida que de costumbre, se nota.
+ */
+function ownStyle(s, base, ref, text = '', laughing = false) {
+  const b = base || { span: 9, rate: ref, n: 0 }, a = b.n < 6 ? 0.35 : 0.1, near = (x, y, r) => Math.max(y / r, Math.min(y * r, x));
+  const lively = laughing ? 1 : Math.max(0, Math.min(1, 0.4 + (s.span ? (s.span - b.span) / 8 : 0) + (/[¡!]/.test(text) ? 0.25 : 0)));
+  const speed = s.rate ? 1 + 0.35 * (s.rate / ref - 1) + 0.5 * (s.rate / b.rate - 1) : 1;
+  if (!laughing) base = { span: s.span ? b.span + (near(s.span, b.span, 1.8) - b.span) * a : b.span, rate: s.rate ? b.rate + (near(s.rate, b.rate, 1.5) - b.rate) * a : b.rate, n: b.n + 1 };
+  return { style: { speed, lively }, base };
+}
+/** La voz no puede saltar de ritmo ni de ánimo entre pedazos de una misma idea: suena a robot. Hablando de corrido cambia muy de a poco. */
+function easeStyle(p, s, going) {
+  const step = (a, b, max) => Math.round((a + Math.max(-max, Math.min(max, b - a))) * 100) / 100;
+  return { speed: step(p.speed, Math.max(0.92, Math.min(1.12, s.speed)), going ? 0.02 : 0.06), lively: step(p.lively, s.lively, going ? 0.08 : 0.3) };
+}
+/**
+ * El otro y quien habla cayeron juntos en el mismo tramo («Hola, Rachel, ¿cómo estás?» pegado a lo de ella): se quitan del inicio
+ * o del final las palabras que acaban de sonar en la llamada, solo si ese pedazo de audio también es eco. isEcho(desde, hasta) en 0..1.
+ */
+function dropHeardEdge(text, heard, isEcho) {
+  const norm = w => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ]/g, '');
+  const raw = String(text).split(/\s+/), w = raw.map(norm), n = w.length;
+  const has = list => { const t = list.filter(x => x.length > 2); return t.length >= 2 && heard.some(h => { for (let i = 0; i + t.length <= h.length; i++) if (t.every((x, k) => x === h[i + k])) return true; return false; }); };
+  for (let k = n - 1; k >= 2; k--) {
+    if (has(w.slice(n - k)) && isEcho(Math.max(0, 1 - k / n - 0.05), 1)) return raw.slice(0, n - k).join(' ').trim();
+    if (has(w.slice(0, k)) && isEcho(0, Math.min(1, k / n + 0.05))) return raw.slice(k).join(' ').trim();
+  }
+  return text;
 }
 
 /** Tono de la voz (Hz) en cada cuadro de 40 ms con sonido. */
@@ -319,4 +351,4 @@ function openEnd(text, pcm, cut) {
   return med(v.slice(-6)) > med(v) * 1.35 ? bare + ',' : text;
 }
 
-if (typeof module !== 'undefined') module.exports = { openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+if (typeof module !== 'undefined') module.exports = { ownStyle, easeStyle, dropHeardEdge, openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
