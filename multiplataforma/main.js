@@ -317,6 +317,18 @@ app.whenReady().then(() => {
     fs.mkdirSync(testDir, { recursive: true }); fs.writeFileSync(path.join(testDir, name), Buffer.concat([h, pcm]));
     return name;
   });
+  // «Comparar motores»: las dos últimas grabaciones pasan por el motor de esta computadora y por Deepgram.
+  ipcMain.handle('testrec:compare', async e => {
+    if (!cfg.deepgramKey) return { error: 'Falta la clave de Deepgram (⚙ Ajustes → Avanzado).' };
+    const dg = require('./deepgram');
+    let files = []; try { files = fs.readdirSync(testDir).filter(f => /^prueba-.*\.wav$/.test(f)).sort().slice(-2); } catch { /* no hay */ }
+    if (!files.length) return { error: 'Primero graba una prueba.' };
+    const saldo = await dg.balance(cfg.deepgramKey); logLine(`MOTORES saldo Deepgram: ${saldo === null ? 'la clave no permite verlo' : saldo.toFixed(2)}`);
+    let ok = 0, bad = '';
+    await Promise.all(files.flatMap(f => { const b = fs.readFileSync(path.join(testDir, f)).subarray(44), pcm = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length - b.length % 2));
+      return ['nova-3', 'flux'].map(m => dg.streamFile(cfg.deepgramKey, m, pcm).then(r => { ok++; const w = r.waits.slice().sort((x, y) => x - y); logLine(`MOTORES ${m} ${f}: espera típica ${w[w.length >> 1]} ms, máxima ${w[w.length - 1]} ms, ${r.parts} partes [${r.text}]`); }, err => { bad = err.message; logLine(`MOTORES ${m} ${f}: ERROR ${err.message}`); })); }));
+    return ok ? { ok, saldo } : { error: 'Deepgram no respondió: ' + bad };
+  });
   ipcMain.handle('testrec:delete', () => { let n = 0; try { for (const f of fs.readdirSync(testDir)) if (/^prueba-.*\.wav$/.test(f)) { fs.unlinkSync(path.join(testDir, f)); n++; } } catch { /* no hay */ } return n; });
   ipcMain.handle('voice:saveRec', (_e, buf) => {
     const dir = path.join(app.getPath('documents'), 'JM Copilot');

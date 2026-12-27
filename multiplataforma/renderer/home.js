@@ -245,6 +245,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('testRecGo').onclick = testRecGo;
     $('testRecClose').onclick = () => $('testRec').close();
     $('testRec').addEventListener('close', () => { if (testing) testing.stop(false); });
+    $('testRecCmp').onclick = async () => {
+      if (testing) return;
+      const b = $('testRecCmp'), msg = $('testRecMsg'); b.disabled = $('testRecGo').disabled = true;
+      msg.textContent = '⏳ Enviando las dos últimas grabaciones a Deepgram. Tarda lo mismo que duran, poco más de un minuto…';
+      const r = await window.jmc.testRecCompare().catch(err => ({ error: friendly(err) }));
+      msg.textContent = r.error ? '⚠ ' + r.error : `✅ Comparación lista.${typeof r.saldo === 'number' ? ` Saldo en Deepgram: ${r.saldo.toFixed(2)} dólares.` : ''}`;
+      b.disabled = $('testRecGo').disabled = false;
+    };
     $('testRecDel').onclick = async () => { const n = await window.jmc.testRecDelete(); $('testRecMsg').textContent = n ? `Borré ${n}.` : 'No hay grabaciones.'; };
     $('otherVoiceOk').onclick = () => setWho('any');
     document.querySelectorAll('[data-who]').forEach(b => { b.onclick = () => setWho(b.dataset.who); });
