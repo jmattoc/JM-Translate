@@ -167,16 +167,24 @@ class EarlyCommit {
   /** Lo que quedaría por decir si el tramo terminara con este texto (sin enviarlo todavía). */
   peek(text) { const c = new EarlyCommit(this.minNew, this.hold); c.sent = this.sent; c.sentWords = this.sentWords; return c.final(text); }
   /** Texto final del tramo: devuelve solo lo que todavía no se envió (o null). */
-  final(text) {
+  final(text, cut2 = false) { // cut2: la app cortó el tramo; lo que ya se dijo de más pertenece al siguiente
     const w = String(text || '').trim().split(/\s+/).filter(Boolean);
     let cut = 0;
     if (this.sent) {
-      cut = this.sent;
-      const lastSent = strip(this.sentWords[this.sentWords.length - 1]);
-      // el texto final puede tener una palabra más o menos que el provisional: se busca dónde quedó lo enviado
-      for (const d of [0, 1, -1, 2, -2]) { const i = this.sent + d; if (i > 0 && i <= w.length && strip(w[i - 1]) === lastSent) { cut = i; break; } }
+      // El texto final puede traer palabras de más, de menos o cambiadas: lo ya enviado se busca por parecido, no por conteo.
+      const a = this.sentWords.map(strip), b = w.map(strip);
+      let row = b.map((_, k) => k + 1); row.unshift(0);
+      for (let x = 1; x <= a.length; x++) { let diag = row[0]; row[0] = x; for (let y = 1; y <= b.length; y++) { const up = row[y]; row[y] = Math.min(diag + (a[x - 1] === b[y - 1] ? 0 : 1), up + 1, row[y - 1] + 1); diag = up; } }
+      let best = Infinity;
+      for (let y = 0; y <= b.length; y++) { const v = row[y] + Math.abs(y - a.length) * 0.05 - (y && b[y - 1] === a[a.length - 1] ? 0.6 : 0); if (v < best) { best = v; cut = y; } }
+    }
+    let over = [];
+    if (cut2 && this.sent && cut >= w.length) {
+      const b = w.map(strip), a = this.sentWords.map(strip);
+      for (let k = Math.min(5, a.length - 1); k >= 1; k--) if (b.length && a[a.length - k - 1] === b[b.length - 1] && !(a.length - k > b.length + 2)) { over = this.sentWords.slice(-k); break; }
     }
     this.reset();
+    if (over.length) { this.sentWords = over; this.sent = over.length; }
     const rest = w.slice(cut).join(' ');
     return rest || null;
   }

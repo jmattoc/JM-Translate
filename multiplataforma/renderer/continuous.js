@@ -203,7 +203,7 @@ function onContMessage(m) {
     if (backgroundNoise(text, m.prosody)) { cont.early.reset(); window.jmc.log(`MIVOZ ruido omitido (${m.prosody.db} dB) [${text}]`); $('voiceInterim').textContent = ''; return; }
     if (!m.guessOk) contStyle(m, text);
   }
-  text = cont.early.final(text);
+  text = cont.early.final(text, m.cut);
   if (!text) return;
   clearTimeout(cont.timer);
   const ready = cont.chunker.add(text);

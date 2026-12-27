@@ -313,3 +313,14 @@ test('Español: idea abierta termina en coma, frase cerrada en punto, y un tramo
   assert.strictEqual(c.clause(t), 'mi abuela cocinaba arroz con pollo todos los domingos por la tarde');
   assert.strictEqual(c.final(t + ' en el puerto.'), 'y mi abuelo contaba historias de cuando trabajaba en el puerto.');
 });
+
+test('EarlyCommit: si el texto final cambia palabras, no repite ni pierde lo que falta', () => {
+  const { EarlyCommit } = require('../renderer/transcript');
+  const run = (sent, fin) => { const c = new EarlyCommit(); c.sentWords = sent.split(' '); c.sent = c.sentWords.length; return c.final(fin); };
+  assert.strictEqual(run('¿Qué pasó el jueves, don de mi abuela?', '¿Qué pasó? El jueves, donde mi abuela. Después jugamos a las cartas.'), 'Después jugamos a las cartas.');
+  assert.strictEqual(run('porque tenía que llevar unos papeles al colegio', 'que tenía que llevar unos papeles al colegio. Y cuando llegué llovía.'), 'Y cuando llegué llovía.');
+  assert.strictEqual(run('hola buenas tardes', 'Hola, buenas tardes.'), null);
+  const c = new EarlyCommit(); c.sentWords = 'tenía que llevar unos papeles al colegio'.split(' '); c.sent = 7;
+  assert.strictEqual(c.final('tenía que llevar unos papeles', true), null);
+  assert.strictEqual(c.final('al colegio y cuando llegué llovía.'), 'y cuando llegué llovía.');
+});

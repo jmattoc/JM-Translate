@@ -77,6 +77,22 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     $('noHead').classList.toggle('hidden', !voice.on || !!voice.headset);
   };
 
+  // Conectaste o quitaste los audífonos en plena llamada: el micrófono se vuelve a abrir solo, con los ajustes que tocan.
+  let devTimer = null;
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    clearTimeout(devTimer);
+    devTimer = setTimeout(async () => {
+      if (!voice.on || voice.starting) return;
+      const now = await usingHeadphones();
+      if (now === !!voice.headset) return;
+      const muted = voice.muted;
+      window.jmc.log(`MIVOZ ${now ? 'audífonos conectados' : 'audífonos desconectados'}: reabro el micrófono`);
+      await stopVoice(); const p = startVoice(); renderHome(); await p;
+      if (muted) window.setMuted(true);
+      $('noHead').classList.toggle('hidden', !voice.on || now); renderHome();
+    }, 1200);
+  });
+
   /** Botón rojo: corta al instante lo que suena y no manda nada más hasta que lo vuelvas a pulsar. */
   window.setMuted = on => {
     if (!voice.on) return;

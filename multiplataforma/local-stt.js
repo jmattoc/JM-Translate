@@ -13,6 +13,7 @@ const { looksEnglish } = require('./ai');
 const STT_THREADS = Math.max(2, Math.min(4, Math.floor((os.cpus() || []).length / 3)));
 
 const RATE = 16000;
+const CUT_FROM = 6, CUT_MAX = 9; // segundos; medido con dos lectoras reales: tramos más largos hacían saltar palabras
 const MODEL_DIR_NAME = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
 const SPEAKER_MODEL = 'wespeaker_en_voxceleb_resnet34_LM.onnx'; // reconoce QUIÉN habla (huella de voz), ~26 MB
 const LAUGH_DIR = 'sherpa-onnx-ced-tiny-audio-tagging-2024-04-19'; // reconoce QUÉ sonido es (risa, risita, carcajada…), ~6 MB
@@ -130,7 +131,7 @@ function quietCut(x) {
 function loadGuide(modelsDir, sherpa) {
   try {
     const w = sherpa.readWave(path.join(modelsDir, MODEL_DIR_NAME, 'test_wavs', 'es.wav'), false);
-    const step = w.sampleRate / RATE, n = Math.floor(51200 / step), g = new Float32Array(n + Math.round(RATE * 0.3)); // «No preguntes qué puede hacer tu país por»
+    const step = w.sampleRate / RATE, n = Math.floor(RATE * 2.13), g = new Float32Array(n + Math.round(RATE * 0.3)); // «No preguntes qué puede hacer tu país…»: no termina en una palabra que pueda pegarse a la siguiente
     for (let i = 0; i < n; i++) { const x = i * step, k = Math.floor(x), f = x - k; g[i] = w.samples[k] * (1 - f) + (w.samples[k + 1] || 0) * f; }
     return g;
   } catch { return null; } // sin ese archivo, se reconoce como antes
@@ -195,12 +196,17 @@ class LocalStt {
     return out;
   }
 
-  /** Hablando de corrido (o con ruido de fondo) el detector no cierra: a los 9 s se corta en el punto más callado de los últimos 3.5 s. */
+  /**
+   * Hablando de corrido (o con ruido de fondo) el detector no cierra: desde los 6 s se corta, pero solo en una pausa de verdad
+   * (0.16 s callados). Si no hay ninguna, se espera; a los 9 s se corta en el punto más callado que haya.
+   */
   cutLong() {
     const all = concat(this.speech, this.speechLen), W = 512, n = Math.floor(all.length / W), e = [];
     for (let k = 0; k < n; k++) { let x = 0; for (let i = k * W; i < (k + 1) * W; i++) x += all[i] * all[i]; e.push(x); }
+    const loud = e.slice().sort((a, b) => b - a)[Math.floor(n * 0.2)];
     let best = Infinity, at = n - 1;
-    for (let k = Math.max(1, n - Math.round(RATE * 3.5 / W)); k < n - 6; k++) { const v = e[k - 1] + e[k] + e[k + 1]; if (v < best) { best = v; at = k; } }
+    for (let k = Math.max(2, n - Math.round(RATE * 3.5 / W)); k < n - 8; k++) { const v = e[k - 2] + e[k - 1] + e[k] + e[k + 1] + e[k + 2]; if (v < best) { best = v; at = k; } }
+    if (best / 5 > loud * 0.01 && this.speechLen < RATE * CUT_MAX) return;
     const cut = at * W + W / 2, rest = all.slice(cut);
     this.lastEnd = this.fed - rest.length; // cuando el detector cierre, solo queda lo que sigue
     this.guessed = false; this.quiet = 0; this.cutting = true;
@@ -229,10 +235,10 @@ class LocalStt {
     const stream = this.recognizer.createStream();
     stream.acceptWaveform({ samples: all, sampleRate: RATE });
     this.recognizer.decode(stream);
-    const r = this.recognizer.getResult(stream), from = G / RATE - 0.12;
+    const r = this.recognizer.getResult(stream), from = G / RATE - 0.24;
     let i = 0; while (i < r.tokens.length && r.timestamps[i] < from) i++;
-    const text = respell(r.tokens.slice(i).join('').trim().replace(/^[.,;:…\s]+/, '')), secs = samples.length / RATE, n = countWords(text);
-    if (secs < 0.6 || (n >= secs * 1.2 && !englishMix(text))) return text;
+    const text = respell(r.tokens.slice(i).join('').trim().replace(/^[.,;:…\s]+/, '').replace(/^¿\s+(?=¿)/, '')), secs = samples.length / RATE, n = countWords(text);
+    if (secs < 0.6 || (n >= secs * (secs > 5 ? 1.7 : 1.2) && !englishMix(text))) return text;
     // Salió inglés, mezclado o muy corto. O quien habla usó inglés de verdad, o el motor se confundió: los tramos cortos no fallan así.
     const plain = this.decodePlain(samples);
     if (n && !englishMix(plain) && countWords(plain) < n * 1.6) return text;
@@ -274,7 +280,7 @@ class LocalStt {
         this.speechLen += 512;
         this.sinceInterim += 512;
         if (this.guessEnd) this.watchEnd(win);
-        if (this.guessEnd && this.speechLen >= RATE * 9) this.cutLong();
+        if (this.guessEnd && this.speechLen >= RATE * CUT_FROM && (this.cutTick = ((this.cutTick || 0) + 1) % 8) === 0) this.cutLong();
         if (this.live) this.livePush(false);
       } else {
         this.silence += 512;
