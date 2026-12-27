@@ -42,6 +42,7 @@ class PcmPlayer {
     const main = this.outs[0];
     if (main && !this.fresh && main.next < main.ctx.currentTime) { this.gaps++; this.lead = Math.min(0.6, this.lead + 0.08); }
     this.fresh = false;
+    window.echoGuard.add('mia', f32, CONT_PCM_RATE, 1);
     for (const o of this.outs) {
       const buf = o.ctx.createBuffer(1, f32.length, CONT_PCM_RATE);
       buf.copyToChannel(f32, 0);
@@ -145,6 +146,17 @@ function contStop() {
   voice.playing = 0;
 }
 
+window.echoGuard = new EchoGuard();
+/** ¿Este tramo del micrófono es algo que acaba de sonar? Se compara el sonido, con ayuda del texto. */
+function soundEcho(pcm, text, log) {
+  const w = echoWords(text), now = Date.now();
+  const heard = [...heardRecently.filter(h => now - h.t < 15000).map(h => h.words), ...voice.saidAt.filter(s => now - s.t < 15000).map(s => echoWords(s.en))];
+  const sim = w.length ? Math.max(0, ...heard.map(h => sameRun(w, h))) : 0;
+  const r = window.echoGuard.check(pcm, sim);
+  if (r && log) window.jmc.log(`MIVOZ eco por sonido (${r.kind === 'mia' ? 'mi voz que volvió' : 'la llamada'}, ${r.score}) [${text}]`);
+  return !!r;
+}
+
 /** Lo que te escucha el micrófono (motor local), en modo continuo. */
 function onContMessage(m) {
   if (voice.direct) { // tu voz ya salió tal cual: aquí solo se escribe lo que dijiste
@@ -163,6 +175,12 @@ function onContMessage(m) {
   if (!text) return;
   if (m.prosody && m.me !== false) cont.prosody = m.laughing ? { ...m.prosody, db: m.prosody.db + 6 } : m.prosody; // cómo estás hablando ahora (riéndote → más expresivo)
   if (m.is_final && m.score !== undefined) window.jmc.log(`MIVOZ tu voz (${m.score})`);
+  // Eco: lo que acaba de sonar volvió al micrófono (por otro celular cerca, por ejemplo). No se repite.
+  if (m.pcm && soundEcho(m.pcm, text, m.is_final)) {
+    if (cont.guess) { streamJobs.delete(cont.guess.id); cont.guess = null; }
+    if (m.is_final) { cont.early.reset(); $('voiceInterim').textContent = ''; }
+    return;
+  }
   if (contNatural() && !(looksEnglish(text) && text.split(/\s+/).length >= 4)) return contNaturalMessage(m, text);
   if (!m.is_final) {
     $('voiceInterim').textContent = '🎤 ' + (cont.chunker.pending ? cont.chunker.pending + ' ' : '') + text;

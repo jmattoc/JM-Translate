@@ -106,7 +106,7 @@ async function start() {
       setStatus('Cargando el motor de voz…');
       const r = await window.jmc.sttStart();
       if (!r.ok) throw new Error(r.error);
-      node.port.onmessage = e => window.jmc.sttAudio(e.data);
+      node.port.onmessage = e => { if (window.echoGuard && voice.on) window.echoGuard.add('ellos', new Int16Array(e.data)); window.jmc.sttAudio(e.data); };
       setStatus('👂 Escuchando la reunión', 'live');
     } else {
       ws = new WebSocket(deepgramUrl(), ['token', cfg.deepgramKey]);

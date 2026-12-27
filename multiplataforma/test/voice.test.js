@@ -334,3 +334,15 @@ test('Español: sigue el ritmo y el entusiasmo de quien habla', () => {
   const r = JSON.parse(require('../tts').buildElevenRequest({ elevenKey: 'k', ttsLang: 'es', voiceStability: 0.4, voiceSpeed: 1.1 }, 'hola').init.body);
   assert.deepStrictEqual([r.voice_settings.stability, r.voice_settings.speed, r.language_code], [0.4, 1.1, 'es']);
 });
+
+test('Eco por sonido: reconoce lo que ya sonó aunque vuelva bajito, y no confunde a otra persona', () => {
+  const { EchoGuard } = require('../renderer/echo');
+  // «Voces» sintéticas: sílabas con tono, fuerza y duración propias.
+  const speak = (seed, secs) => { let r = seed; const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647); const out = []; while (out.length < secs * 16000) { const n = Math.round((0.08 + rnd() * 0.18) * 16000), f = 110 + rnd() * 160, k = 3 + Math.floor(rnd() * 9), a = 2000 + rnd() * 7000; for (let i = 0; i < n; i++) { let v = 0; for (let h = 1; h <= 14; h++) v += Math.sin(2 * Math.PI * f * h * i / 16000) / (1 + Math.abs(h - k)); out.push(v * a * Math.sin(Math.PI * i / n) / 2); } for (let i = 0; i < rnd() * 1200; i++) out.push(0); } return Int16Array.from(out); };
+  const a = speak(7, 4), b = speak(99, 4), g = new EchoGuard();
+  g.add('mia', a);
+  const back = a.map((v, i) => 0.3 * v + 0.12 * (a[i - 900] || 0) + ((i * 7919) % 200 - 100));
+  assert.strictEqual((g.check(back) || {}).kind, 'mia');
+  assert.strictEqual(g.check(b), null);
+  assert.strictEqual(g.check(a.slice(0, 4000)), null, 'muy corto: no se juzga');
+});
