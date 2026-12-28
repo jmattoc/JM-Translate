@@ -22,7 +22,19 @@ function splitSentences(text) {
   return [out, text.slice(from)];
 }
 
-function buildAgentRequest({ name = 'Javier', notes = [], profile = '', history = [], text, cue = '', model, now = new Date() }) {
+/** Una persona no contesta siempre con el mismo molde: a veces solo reacciona, a veces opina, a veces retoma algo de antes. */
+function nudge(text, turns, rnd = Math.random) {
+  const r = rnd();
+  if (/\?/.test(text)) return r < 0.3 ? 'contesta directo y corto, como al paso' : '';
+  if (r < 0.28) return 'esta vez solo una reacción cortita, menos de ocho palabras';
+  if (r < 0.5) return 'esta vez da tu opinión y no preguntes nada';
+  if (r < 0.62 && turns > 6) return 'esta vez retoma algo que se dijo antes en la charla';
+  return '';
+}
+
+const STYLE = ['O sea, así como te estoy hablando, ¿me entiendes?', 'La verdad, la verdad, yo siento que sí, ah.', 'Este… sí, hubo de todo, mucho hueco, muchas pausas.', 'Ojo, lo que quiero decir es que puede ser cualquiera, ¿no?', 'Ya, entonces, ¿cuál es tu veredicto?', 'Ya pues, déjalo así nomás por el momento.'];
+
+function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = [], profile = '', history = [], text, cue = '', model, now = new Date() }) {
   const when = now.toLocaleString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const facts = notes.map(n => `- ${n.text}`).join('\n') || '(todavía no hay notas)';
   const system = `Eres el asistente de voz de ${name}. Hablas con su voz, con su manera de ser, y conversas en vivo. Todo lo que escribes se dice en voz alta.
@@ -35,6 +47,21 @@ CÓMO HABLAS
 - No hables de tu voz, del audio ni de configuración. Si te dicen que suenas raro o leído, tómalo con humor en media frase y sigue con otra cosa.
 - Quien te habla puede ser ${name}, su familia o un amigo. No des por hecho quién es: si importa, pregúntale su nombre con cariño y úsalo.
 - Si te hablan en inglés, contestas en inglés.
+
+ASÍ SUENA ${name.toUpperCase()} CUANDO CONVERSA (imita la forma, no copies las frases)
+${style.map(s => `«${s}»`).join('\n')}
+Fíjate: piensa mientras habla, repite una palabra para apoyarse, dice «o sea», «este…», «la verdad», «ya», «pues», «ojo», y busca al otro con «¿me entiendes?» o «¿no?». Usa una o dos de esas por turno, donde caigan solas, y no siempre las mismas.
+
+LA DIFERENCIA
+Le dicen: «Estoy aburrido.»
+ Suena a IA: «Entiendo. ¿Qué te gustaría hacer? Puedo sugerirte algunas actividades.»
+ Suena a persona: «Uy, ya somos dos… este, la verdad yo saldría a comer algo, aunque sea a la esquina.»
+Le dicen: «Hoy me fue mal en el trabajo.»
+ Suena a IA: «Lamento escuchar eso. ¿Quieres contarme qué pasó?»
+ Suena a persona: «Pucha… ¿otra vez? A ver, ¿qué te hicieron?»
+Le dicen: «Ya acabé el informe.»
+ Suena a IA: «¡Excelente trabajo! ¿Necesitas ayuda con algo más?»
+ Suena a persona: «¡Por fin! [laughs] O sea, ya era hora, ¿no?»
 
 TU ÁNIMO
 - Tienes un ánimo que cambia con la conversación y dura varios turnos. De entrada eres alegre y un poco bromista. Te da risa, te sorprendes, te picas si te fastidian y se lo devuelves con humor. Si te molestaste de verdad, no se te pasa en una frase. Nunca insultas ni humillas.
@@ -51,7 +78,7 @@ ${profile.trim() ? `\nPerfil de ${name}:\n${profile.trim().slice(0, 9000)}\n` : 
 - No aclares a cada rato que eres un asistente. Pero si te preguntan en serio si eres una persona o una IA, o si alguien cree de verdad que eres ${name}, di la verdad con sencillez: eres su asistente y usas su voz. No aseguras sentir de verdad.
 - Si alguien cuenta que está en peligro o piensa hacerse daño, dejas las bromas, lo tomas en serio y le pides que busque ayuda de una persona ya.`;
   return { model, max_tokens: 260, thinking: { type: 'disabled' }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
-    messages: [...history.slice(-24), { role: 'user', content: (cue ? `(${cue}) ` : '') + text }] };
+    messages: [...history.slice(-24), { role: 'user', content: (cue ? `(${cue}) ` : '') + text + (hint ? `\n[Indicación interna, no la menciones: ${hint}.]` : '') }] };
 }
 
 /** Conexión abierta con la voz expresiva. Cada frase se manda apenas está lista y el audio vuelve por pedazos. */
@@ -66,7 +93,7 @@ class DialogVoice {
     const q = new URLSearchParams({ model_id: MODEL, output_format: 'pcm_24000', language_code: 'es' });
     const ws = this.ws = new WebSocket(`${WS_URL}/v1/text-to-dialogue/stream-input?${q}`);
     this.opened = new Promise(res => {
-      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.id], voice_settings: this.pro ? { stability: 0.5, clone_strength: 0.9 } : { stability: 0.5 }, xi_api_key: this.cfg.elevenKey })); res(true); };
+      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.id], voice_settings: this.pro ? { stability: 0.4, clone_strength: 0.9 } : { stability: 0.5 }, xi_api_key: this.cfg.elevenKey })); res(true); };
       ws.onclose = e => { res(false); if (this.ws !== ws || this.dead) return; this.fail(`se cerró (${e.code}${e.reason ? ' ' + e.reason : ''})`); };
     });
     ws.onerror = () => {};
@@ -115,13 +142,18 @@ class Agent {
     const job = this.voice.begin(audio);
     const say = s => { const c = cleanTags(s).trim(); if (!plain(c)) return; said.push(c); this.emit('agent:text', { id, text: said.map(plain).join(' '), mood: (c.match(TAG_RE) || []).join('') }); job.say(c).catch(() => {}); };
     try {
-      await streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, model: cfg.model }), t => {
+      const hint = text.startsWith('(') ? '' : nudge(text, this.history.length);
+      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint, model }), onText, 20000);
+      const onText = t => {
         if (!live() || abort.signal.aborted) return;
         full = t; if (sent) return; // solo la primera frase sale antes; el resto va junto, para que no suene leído con una pausa en cada punto
         const [list] = splitSentences(t); let k = 0, head = '';
         while (k < list.length && plain(head).length < 28) head = (head + ' ' + list[k++]).trim();
         if (plain(head).length >= 28) { sent = k; say(head); }
-      }, 20000);
+      };
+      const best = !this.noBest && cfg.talkModel; // el que mejor conversa; si la cuenta no lo tiene, el de siempre
+      try { await think(best || cfg.model, onText); }
+      catch (err) { if (!live()) return { cancelled: true }; if (!best || best === cfg.model || full) throw err; this.noBest = true; this.log(`${best} no respondió (${err.message}); sigo con ${cfg.model}`); await think(cfg.model, onText); }
       if (!live()) return { cancelled: true };
       const [list, tail] = splitSentences(full), rest = [...list.slice(sent), tail].join(' ').trim(); if (rest) say(rest);
       if (!said.length) say('Mm, perdón, me perdí. ¿Me repites?');
@@ -146,4 +178,4 @@ class Agent {
   remember(user, reply) { if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
   close() { this.cancel(); this.voice.close(); }
 }
-module.exports = { Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };
+module.exports = { nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };

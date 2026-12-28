@@ -25,6 +25,7 @@ const DEFAULTS = {
   hideFromCapture: true,
   alwaysOnTop: true,
   copilot: true,
+  talkModel: 'claude-sonnet-5-6', // «Conversar»: el modelo que mejor conversa
   talkVoice: 'pro',          // «Conversar»: 'pro' = clon profesional · 'instant' = instantáneo
   micEngine: 'local',        // motor de tu micrófono en español: 'local' | 'deepgram'
   dgMigrated: 0,             // 2 = ya se volvió al motor de la computadora por defecto
