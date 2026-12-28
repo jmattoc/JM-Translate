@@ -96,14 +96,14 @@ window.addEventListener('DOMContentLoaded', () => {
       finish(true);
     } else if (R && !m.guess && !m.is_final && norm(joined(text)) !== R.key) forget(); // seguías hablando: esa respuesta ya no va
     if (!m.is_final && !m.guess) { clearTimeout(T.timer); el('talkInterim').textContent = joined(text); setState('listen'); return; }
-    const full = joined(text), open = m.pcm && /,$/.test(openEnd(text, m.pcm, m.cut));
+    const full = joined(text), think = stillThinking(text), open = think || (m.pcm && /,$/.test(openEnd(text, m.pcm, m.cut)));
     const now = T.reply;
     if (m.guess) { if (!open && (!now || norm(full) !== now.key)) { if (now) forget(); ask(full, cueOf(m, text, false), false); } return; }
     // Fin de frase confirmado
     el('talkInterim').textContent = ''; const cue = cueOf(m, text, true); T.you = full;
     clearTimeout(T.timer);
     const send = () => { const r = T.reply; if (r && r.key === norm(T.you)) commit(r); else { if (r) forget(); ask(T.you, cue, true); } };
-    if (open) T.timer = setTimeout(send, 800); else send();     // la idea quedó abierta: espera un poquito por si sigue
+    if (open) T.timer = setTimeout(send, think ? 2500 : 800); else send();     // la idea quedó abierta: espera un poquito por si sigue
   }
   const joined = t => (T.you ? T.you.replace(/[.,]$/, ',') + ' ' : '') + t;
   /** Cómo lo dijo, comparado con su forma normal de hablar. */
@@ -112,7 +112,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.laughing) c.push('riéndose');
     if (m.pcm && m.pcm.length > 16000 * 1.3) {
       const r = ownStyle(speechStyle(m.pcm, text, 15, false), T.base, 15, text); if (learn) T.base = r.base;
-if (r.base.n > 3 && r.style.lively > 0.85) c.push('habla con mucho ánimo');
+if (r.base.n > 3 && r.style.lively > 0.95) c.push('habla con mucho ánimo');
     }
     return [...new Set(c)].join(', ');
   }

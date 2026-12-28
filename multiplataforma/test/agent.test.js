@@ -20,3 +20,13 @@ test('Asistente: varía la forma de contestar y la indicación no queda en la me
   const r = buildAgentRequest({ text: 'Hola', hint: 'corto', model: 'm' });
   assert.match(r.messages[0].content, /Indicación interna/); assert.match(r.system[0].text, /¿me entiendes\?/);
 });
+
+test('Asistente: espera a quien todavía está pensando', () => {
+  const { stillThinking } = require('../renderer/transcript');
+  for (const t of ['A ver, eh...', 'Este...', 'Un momento.', 'Cuéntame de...', 'A ver si yo te preguntara, por ejemplo.', 'Entonces...']) assert.ok(stillThinking(t), t);
+  for (const t of ['¿Tienes memoria?', 'Háblame de tus padres.', 'Hola.', 'Cuéntame de ti.', 'No, no es para tanto.']) assert.ok(!stillThinking(t), t);
+});
+test('Asistente: a cada modelo se le pide pensar poco de la forma que acepta', () => {
+  assert.strictEqual(buildAgentRequest({ text: 'a', model: 'claude-haiku-5-5' }).thinking.type, 'disabled');
+  const r = buildAgentRequest({ text: 'a', model: 'claude-sonnet-5-6' }); assert.strictEqual(r.thinking.type, 'adaptive'); assert.strictEqual(r.output_config.effort, 'low');
+});

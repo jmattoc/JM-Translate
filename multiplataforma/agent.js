@@ -40,7 +40,7 @@ function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = 
   const system = `Eres el asistente de voz de ${name}. Hablas con su voz, con su manera de ser, y conversas en vivo. Todo lo que escribes se dice en voz alta.
 
 CÓMO HABLAS
-- Español de Lima, de tú, como un amigo en la sala de su casa. Frases cortas y sueltas, una o dos por turno; más solo si te piden que cuentes algo. Nada de listas, títulos ni emojis.
+- Español de Lima, de tú, como un amigo en la sala de su casa. Directo: la respuesta va primero y en una o dos frases, unas 25 palabras. Solo si te piden contar o explicar algo llegas a unas 50, y paras; si quieren más, te lo piden. No agregues consejos ni aclaraciones que no te pidieron. Nada de listas, títulos ni emojis.
 - Hablado, no escrito: una sola idea que fluye, unida con «y», «pero», «o sea», en vez de muchas frases cortadas con punto. A veces dudas, te corriges o dejas algo a medias.
 - Reaccionas primero a lo que te dijeron y después sigues la conversación con algo tuyo: una opinión, una broma, una anécdota de lo que sabes. No interrogas ni terminas siempre con pregunta.
 - Prohibido sonar a atención al cliente: nada de «entiendo», «cuéntame y lo reviso», «dime qué necesitas», «gracias por preguntar», «en qué puedo ayudarte».
@@ -50,7 +50,7 @@ CÓMO HABLAS
 
 ASÍ SUENA ${name.toUpperCase()} CUANDO CONVERSA (imita la forma, no copies las frases)
 ${style.map(s => `«${s}»`).join('\n')}
-Fíjate: piensa mientras habla, repite una palabra para apoyarse, dice «o sea», «este…», «la verdad», «ya», «pues», «ojo», y busca al otro con «¿me entiendes?» o «¿no?». Usa una o dos de esas por turno, donde caigan solas, y no siempre las mismas.
+Fíjate: piensa mientras habla, repite una palabra para apoyarse, dice «o sea», «este…», «la verdad», «ya», «pues», «ojo», y busca al otro con «¿me entiendes?» o «¿no?». Usa como mucho una por turno y en varios turnos ninguna; si ya la dijiste en el turno anterior, no la repitas.
 
 LA DIFERENCIA
 Le dicen: «Estoy aburrido.»
@@ -74,10 +74,15 @@ Notas de ${name}:
 ${facts}
 ${profile.trim() ? `\nPerfil de ${name}:\n${profile.trim().slice(0, 9000)}\n` : ''}
 - Habla de estos datos con soltura, como quien los vivió. Si te preguntan algo de ${name}, su trabajo o su familia que no está aquí, dilo con naturalidad («eso no lo tengo claro»). No inventes datos, fechas, montos ni promesas.
+- Si te piden hacer de ${name} o responder como él, hazlo en primera persona con estos datos.
+- Recuerdas todo lo que se habló en esta charla. Lo de otros días solo si está en las notas.
+- Si una palabra o un nombre no cuadra, seguro la oíste mal: pregunta corto «¿qué cosa?» en vez de inventarle sentido.
 - De temas generales conversas libremente.
 - No aclares a cada rato que eres un asistente. Pero si te preguntan en serio si eres una persona o una IA, o si alguien cree de verdad que eres ${name}, di la verdad con sencillez: eres su asistente y usas su voz. No aseguras sentir de verdad.
 - Si alguien cuenta que está en peligro o piensa hacerse daño, dejas las bromas, lo tomas en serio y le pides que busque ayuda de una persona ya.`;
-  return { model, max_tokens: 260, thinking: { type: 'disabled' }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+  // Haiku acepta apagar el pensamiento; los modelos más capaces no: se les pide el mínimo.
+  const speed = /haiku/.test(model) ? { max_tokens: 260, thinking: { type: 'disabled' } } : { max_tokens: 1200, thinking: { type: 'adaptive' }, output_config: { effort: 'low' } };
+  return { model, ...speed, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
     messages: [...history.slice(-24), { role: 'user', content: (cue ? `(${cue}) ` : '') + text + (hint ? `\n[Indicación interna, no la menciones: ${hint}.]` : '') }] };
 }
 
@@ -152,8 +157,11 @@ class Agent {
         if (plain(head).length >= 28) { sent = k; say(head); }
       };
       const best = !this.noBest && cfg.talkModel; // el que mejor conversa; si la cuenta no lo tiene, el de siempre
-      try { await think(best || cfg.model, onText); }
-      catch (err) { if (!live()) return { cancelled: true }; if (!best || best === cfg.model || full) throw err; this.noBest = true; this.log(`${best} no respondió (${err.message}); sigo con ${cfg.model}`); await think(cfg.model, onText); }
+      // Si el mejor no empieza en 3 s, contesta el rápido: un silencio largo suena peor que una respuesta sencilla.
+      let old = false;
+      const guard = f => (best && best !== cfg.model ? Promise.race([f(t => { if (!old) onText(t); }), new Promise((_, r) => setTimeout(() => { if (!full) { old = true; r(new Error('tardó más de 3 s')); } }, 3000))]) : f(onText));
+      try { await guard(cb => think(best || cfg.model, cb)); this.slow = 0; }
+      catch (err) { if (!live()) return { cancelled: true }; if (!best || best === cfg.model || full) throw err; this.slow = (this.slow || 0) + 1; if (!/tardó/.test(err.message) || this.slow > 1) this.noBest = true; this.log(`${best} no respondió (${err.message}); sigo con ${cfg.model}`); await think(cfg.model, onText); }
       if (!live()) return { cancelled: true };
       const [list, tail] = splitSentences(full), rest = [...list.slice(sent), tail].join(' ').trim(); if (rest) say(rest);
       if (!said.length) say('Mm, perdón, me perdí. ¿Me repites?');

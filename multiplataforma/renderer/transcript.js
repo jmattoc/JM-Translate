@@ -351,4 +351,12 @@ function openEnd(text, pcm, cut) {
   return med(v.slice(-6)) > med(v) * 1.35 ? bare + ',' : text;
 }
 
-if (typeof module !== 'undefined') module.exports = { ownStyle, easeStyle, dropHeardEdge, openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
+/** «A ver, eh…», «Cuéntame de…», «Un momento»: sigue pensando qué decir; todavía no hay que contestarle. */
+function stillThinking(text) {
+  const t = String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  if (/(\.\.\.?|…)$/.test(t)) return true;
+  const w = t.replace(/[^a-z0-9ñ ]/g, ' ').trim();
+  return /(^|\s)(eh|em|este|mmm*|por ejemplo|digamos|o sea|a ver|osea|entonces|cuentame de|hablame de|dime de)$/.test(w) || /^(un momento|un ratito|espera|esperate|dejame pensar)$/.test(w) || ContinuousChunker.dangling(w);
+}
+
+if (typeof module !== 'undefined') module.exports = { stillThinking, ownStyle, easeStyle, dropHeardEdge, openEnd, pitchTrack, speechStyle, classifyInterruption, dropOverlap, prosodyStyle, TranscriptState, SentenceJoiner, ContinuousChunker, EarlyCommit, deepgramUrl, DEEPGRAM_PARAMS };
