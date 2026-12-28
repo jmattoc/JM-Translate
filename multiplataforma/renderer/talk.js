@@ -19,7 +19,7 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       const mic = T.call ? '' : await physicalMicId();
       T.stream = T.call ? await getAudioStream() : await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      const r = await window.jmc.agentStart({ call: T.call, rec: T.call && el('talkRec').checked }); if (!r.ok) throw new Error(r.error);
+      const r = await window.jmc.agentStart({ call: T.call, who: T.call ? el('talkWho').value : '', aware: el('talkAware').checked, rec: T.call && el('talkRec').checked }); if (!r.ok) throw new Error(r.error);
       T.player = new PcmPlayer([T.call ? cfg.voiceOutput : '']); await T.player.start(); T.player.lead = 0.08;
       T.ctx = new AudioContext({ sampleRate: 16000 }); await T.ctx.audioWorklet.addModule('pcm-worklet.js');
       const node = new AudioWorkletNode(T.ctx, 'pcm-worklet'); node.port.onmessage = e => { if (T.on) window.jmc.agentAudio(e.data); };
@@ -27,9 +27,9 @@ window.addEventListener('DOMContentLoaded', () => {
       if (T.call && el('talkRec').checked) record(src);
       T.on = true; T.you = ''; T.cue = []; T.base = null; T.tick = setInterval(tick, 80);
       el('talkGo').textContent = '⏹ Terminar';
-      window.jmc.log('CHARLA empieza ' + (T.call ? 'en una llamada' + (T.rec ? ', grabando' : '') : 'aquí'));
+      window.jmc.log('CHARLA empieza ' + (T.call ? 'en una llamada' + (T.rec ? ', grabando' : '') + (el('talkAware').checked ? ', la persona ya está avisada' : '') : 'aquí'));
       if (T.call) setState('wait'); // llama y espera el «aló»
-      else ask('(Acaban de empezar a conversar. Saluda corto y con ganas.)', '', true);
+      else ask('(Acaban de empezar a conversar. Saluda en menos de seis palabras, normal.)', '', true);
     } catch (err) { el('talkState').textContent = '⚠ ' + friendly(err); await stop(true); }
     finally { T.starting = false; el('talkGo').disabled = false; }
   }
@@ -143,9 +143,15 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   el('talkVoice').onchange = async () => { cfg = await window.jmc.setConfig({ talkVoice: el('talkVoice').value }); if (T.on) { await stop(); start(); } };
-  el('homeTalk').onclick = el('talkBtn').onclick = () => { el('talkVoice').value = cfg.talkVoice === 'instant' ? 'instant' : 'pro'; el('talkVoiceRow').classList.toggle('hidden', !cfg.elevenVoicePro || !cfg.elevenInstantId); el('talk').showModal(); setState('off'); };
+  el('homeTalk').onclick = el('talkBtn').onclick = () => { el('talkVoice').value = cfg.talkVoice === 'instant' ? 'instant' : 'pro'; el('talkVoiceRow').classList.toggle('hidden', !cfg.elevenVoicePro || !cfg.elevenInstantId); el('talk').showModal(); if (el('talkWith').value === 'call') el('talkWith').onchange(); setState('off'); };
+  // La marca «ya le avisé» es por persona y por llamada: al cambiar de persona se borra.
+  el('talkWho').onchange = () => { el('talkAware').checked = false; el('talkAwareRow').classList.toggle('hidden', !el('talkWho').value); };
   el('talkWith').onchange = () => {
     const call = el('talkWith').value === 'call'; el('talkCall').classList.toggle('hidden', !call); if (T.on) stop();
+    if (call) { // las personas de «Lo que sé» → Personas: «Mamá Mery (mamita): cariñoso, tranquilo.»
+      const keep = el('talkWho').value, opts = (cfg.kbNotes || []).filter(n => n.ctx === 'personas' && /:/.test(n.text)).map(n => new Option(n.text.split(/[(:]/)[0].trim(), n.text));
+      el('talkWho').replaceChildren(...opts, new Option('Otra persona', '')); if (opts.some(o => o.value === keep)) el('talkWho').value = keep; el('talkWho').onchange();
+    }
     if (call) window.pickVirtualMic().then(async () => { const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === cfg.voiceOutput); if (d && d.label) el('talkMic').textContent = '«' + d.label.replace(/\s*\(.*\)$/, '').replace('CABLE Input', 'CABLE Output') + '»'; });
   };
   el('talkGo').onclick = () => (T.on ? stop() : start());

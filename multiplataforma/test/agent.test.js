@@ -15,7 +15,7 @@ test('Asistente: sabe tus notas, recuerda la charla y es honesto si le preguntan
 });
 
 test('Asistente: varía la forma de contestar y la indicación no queda en la memoria', () => {
-  assert.match(nudge('Hoy salí con mi hija', 0, () => 0.1), /reacción cortita/);
+  assert.match(nudge('Hoy salí con mi hija mayor', 0, () => 0.1), /reacción cortita/);
   assert.strictEqual(nudge('¿Qué hora es?', 0, () => 0.9), '');
   const r = buildAgentRequest({ text: 'Hola', hint: 'corto', model: 'm' });
   assert.match(r.messages[0].content, /Indicación interna/); assert.match(r.system[0].text, /¿me entiendes\?/);
@@ -44,4 +44,16 @@ test('Asistente en una llamada: el primer saludo es corto y siempre avisa', () =
   const { openerText } = require('../agent');
   assert.match(openerText('Javier', true), /inteligencia artificial.*grabando/); assert.doesNotMatch(openerText('Javier', false), /grabando/);
   assert.ok(plain(openerText('Javier', true)).split(' ').length <= 22);
+});
+test('Asistente: no se explaya con un «bien» ni con un saludo', () => {
+  assert.match(nudge('Bien.', 3, () => 0.9), /cortito/); assert.match(nudge('Hola, ¿qué tal? ¿Cómo estás?', 0, () => 0.9), /solo un saludo/);
+  assert.strictEqual(nudge('¿Quién es Jennifer?', 0, () => 0.9), '');
+});
+test('Asistente en una llamada: cada persona tiene su trato, y al saludar queda claro que es el asistente', () => {
+  const { parsePerson, openerText } = require('../agent'), who = parsePerson('Mamá Mery (mamita): cariñoso, tranquilo.');
+  assert.deepStrictEqual(who, { name: 'Mamá Mery', call: 'mamita', how: 'cariñoso, tranquilo.' }); assert.strictEqual(parsePerson('sin trato'), null);
+  assert.match(openerText('Javier', true, who), /^\[warm, relaxed\] Hola, mamita, ¿cómo estás\? ¿Todo bien\? Soy el asistente de Javier.*grabando/);
+  assert.strictEqual(openerText('Javier', true, parsePerson('Renzo: amigo; saludo «Oe, Rencito, ¿qué tal, pa?»'), true), '[warm, relaxed] Oe, Rencito, ¿qué tal, pa?');
+  assert.match(buildAgentRequest({ text: 'a', call: true, who, aware: true, model: 'm' }).system[0].text, /siempre dices la verdad/);
+  assert.match(buildAgentRequest({ text: 'a', call: true, who, model: 'm' }).system[0].text, /cariñoso, tranquilo\./);
 });

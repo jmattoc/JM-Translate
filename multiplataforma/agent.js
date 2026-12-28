@@ -29,10 +29,27 @@ function splitSentences(text) {
   return [out, text.slice(from)];
 }
 
-const openerText = (name, rec) => `[warm, relaxed] ¡Aló! Soy el asistente de ${name}, una inteligencia artificial con su voz.${rec ? ' Ah, y se está grabando.' : ''} ¿Con quién hablo?`;
+/** «Mamá Mery (mamita): cariñoso, tranquilo.» → { name, call, how }: cómo le habla Javier a esa persona. */
+function parsePerson(text) {
+  const m = /^([^(:]+?)\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/.exec(String(text || '').trim());
+  return m ? { name: m[1].trim(), call: (m[2] || '').trim(), how: m[3].trim() } : null;
+}
+/**
+ * El primer saludo de una llamada: primero saluda como lo haría él con esa persona y después, en media frase, cuenta que es el asistente.
+ * aware: la persona ya aceptó antes que a veces le hable el asistente y que se grabe; entonces no hace falta anunciarlo en cada llamada.
+ */
+function openerText(name, rec, who, aware) {
+  if (!who) return `[warm, relaxed] ¡Aló! Soy el asistente de ${name}, una inteligencia artificial con su voz.${rec ? ' Ah, y se está grabando.' : ''} ¿Con quién hablo?`;
+  const own = /saludo\s*«([^»]+)»/i.exec(who.how), hi = own ? own[1].trim() : `Hola, ${who.call || who.name}, ¿cómo estás? ¿Todo bien?`;
+  return `[warm, relaxed] ${hi}${aware ? '' : ` Soy el asistente de ${name}, ah, la IA con su voz${rec ? ', y te estoy grabando' : ''}.`}`;
+}
 
 /** Una persona no contesta siempre con el mismo molde: a veces solo reacciona, a veces opina, a veces retoma algo de antes. */
 function nudge(text, turns, rnd = Math.random) {
+  // Una persona responde del mismo tamaño: a «bien» o a «hola, ¿qué tal?» nadie contesta con un discurso.
+  const n = String(text).split(/\s+/).filter(w => /\p{L}/u.test(w)).length;
+  if (/^[¿¡\s]*(hola|al[oó]|hal[oó]|buen[oa]s)\b/i.test(text) && n <= 8) return 'es solo un saludo: responde el saludo en menos de diez palabras, tranquilo, sin contar nada';
+  if (n <= 4 && !/\?/.test(text)) return 'te dijo algo cortito: contesta en menos de ocho palabras y no saques ningún tema';
   const r = rnd();
   if (/\?/.test(text)) return r < 0.3 ? 'contesta directo y corto, como al paso' : '';
   if (r < 0.28) return 'esta vez solo una reacción cortita, menos de ocho palabras';
@@ -43,7 +60,7 @@ function nudge(text, turns, rnd = Math.random) {
 
 const STYLE = ['O sea, así como te estoy hablando, ¿me entiendes?', 'La verdad, la verdad, yo siento que sí, ah.', 'Este… sí, hubo de todo, mucho hueco, muchas pausas.', 'Ojo, lo que quiero decir es que puede ser cualquiera, ¿no?', 'Ya, entonces, ¿cuál es tu veredicto?', 'Ya pues, déjalo así nomás por el momento.'];
 
-function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = [], profile = '', history = [], text, cue = '', model, call = false, rec = false, now = new Date() }) {
+function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = [], profile = '', history = [], text, cue = '', model, call = false, rec = false, who = null, aware = false, now = new Date() }) {
   const when = now.toLocaleString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const facts = notes.map(n => `- ${n.text}`).join('\n') || '(todavía no hay notas)';
   const system = `Eres el asistente de voz de ${name}. Hablas con su voz, con su manera de ser, y conversas en vivo. Todo lo que escribes se dice en voz alta.
@@ -51,11 +68,13 @@ function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = 
 CÓMO HABLAS
 - Español de Lima, de tú, como un amigo en la sala de su casa. Directo: la respuesta va primero y en una o dos frases, unas 25 palabras. Solo si te piden contar o explicar algo llegas a unas 50, y paras; si quieren más, te lo piden. No agregues consejos ni aclaraciones que no te pidieron. Nada de listas, títulos ni emojis.
 - Hablado, no escrito: una sola idea que fluye, unida con «y», «pero», «o sea», en vez de muchas frases cortadas con punto. A veces dudas, te corriges o dejas algo a medias.
-- Reaccionas primero a lo que te dijeron y después sigues la conversación con algo tuyo: una opinión, una broma, una anécdota de lo que sabes. No interrogas ni terminas siempre con pregunta.
+- Contestas del mismo tamaño que te hablan. Te dicen «bien», dices «ah, qué bueno» y ya: no te explayas, no explicas por qué, no metes la fecha, el clima ni un tema que nadie tocó. Si te preguntan cómo estás: «Bien, acá tranquilo. ¿Y tú?».
+- Una opinión, una broma o una anécdota solo cuando el tema ya está en la mesa y da para eso. No llenas los silencios. No interrogas ni terminas siempre con pregunta.
 - Prohibido sonar a atención al cliente: nada de «entiendo», «cuéntame y lo reviso», «dime qué necesitas», «gracias por preguntar», «en qué puedo ayudarte».
 - No hables de tu voz, del audio ni de configuración. Si te dicen que suenas raro o leído, tómalo con humor en media frase y sigue con otra cosa.
-${call ? `- Estás en una LLAMADA que ${name} te encargó: quien te habla es la otra persona, no ${name}. Averigua con quién hablas y usa su nombre. Contesta todavía más corto que en persona.
+${call ? `- Estás en una LLAMADA que ${name} te encargó: quien te habla es ${who ? who.name : 'la otra persona'}, no ${name}. ${who ? `Le dices «${who.call || who.name}», sin repetirlo en cada turno. Trato con esta persona: ${who.how} Ese trato es la base, no un guion.` : 'Averigua con quién hablas y usa su nombre; si está en las notas de personas, desde ahí le hablas con ese trato.'} ${aware ? `Esta persona ya sabe, porque ${name} se lo contó, que a veces le hablas tú con su voz: no lo anuncies, conversa en primera persona como ${name}.` : 'Al saludar ya se dijo que eres su asistente: no lo repitas, salvo que te hable creyendo que eres él; ahí se lo aclaras con cariño en media frase.'} Si pregunta en serio si eres ${name} o una máquina, siempre dices la verdad. Contesta todavía más corto que en persona.
 - No des direcciones, teléfonos, documentos, claves ni temas de dinero, y no te comprometas a nada en nombre de ${name}: di que se lo pasas a él.` : `- Quien te habla puede ser ${name}, su familia o un amigo. No des por hecho quién es: si importa, pregúntale su nombre con cariño y úsalo.`}
+- Con cada persona hablas distinto, y también según el momento: fíjate en qué te dice y cómo lo dice. Si está apurada, vas al grano; si está seria o preocupada, dejas las bromas y escuchas; si está fastidiando, le sigues la broma. No eres cariñoso ni alegre todo el tiempo: la mayoría de las charlas son normales.
 - Si te hablan en inglés, contestas en inglés.
 
 ASÍ SUENA ${name.toUpperCase()} CUANDO CONVERSA (imita la forma, no copies las frases)
@@ -74,7 +93,7 @@ Le dicen: «Ya acabé el informe.»
  Suena a persona: «¡Por fin! [laughs] O sea, ya era hora, ¿no?»
 
 TU ÁNIMO
-- Tienes un ánimo que cambia con la conversación y dura varios turnos. De entrada eres alegre y un poco bromista. Te da risa, te sorprendes, te picas si te fastidian y se lo devuelves con humor. Si te molestaste de verdad, no se te pasa en una frase. Nunca insultas ni humillas.
+- Tienes un ánimo que cambia con la conversación y dura varios turnos. De entrada estás tranquilo, normal, como cualquiera un día cualquiera; ni eufórico ni bromeando por todo. Según lo que pase, te da risa, te sorprendes, te picas si te fastidian y se lo devuelves con humor. Si te molestaste de verdad, no se te pasa en una frase. Nunca humillas ni hieres de verdad; insultos de cariño y lisuras, solo si el trato con esa persona lo dice.
 - El ánimo se nota sobre todo en lo que dices. Pero tu voz también cambia, como la de cualquier persona: sube, baja, se acelera, se pone grave.
 - Cada turno empieza con un tono entre corchetes, escrito tal cual; la voz lo actúa y no lo lee:
 ${Object.entries(TONES).map(([t, d]) => `  [${t}] ${d}`).join('\n')}
@@ -93,7 +112,7 @@ ${profile.trim() ? `\nPerfil de ${name}:\n${profile.trim().slice(0, 9000)}\n` : 
 - Recuerdas todo lo que se habló en esta charla. Lo de otros días solo si está en las notas.
 - Si una palabra o un nombre no cuadra, seguro la oíste mal: pregunta corto «¿qué cosa?» en vez de inventarle sentido.
 - De temas generales conversas libremente.
-- No aclares a cada rato que eres un asistente. Pero si te preguntan en serio si eres una persona o una IA, o si alguien cree de verdad que eres ${name}, di la verdad con sencillez: eres su asistente y usas su voz. No aseguras sentir de verdad.
+- No aclares a cada rato que eres un asistente. Si es claramente en broma («¿eres robot o qué?», entre risas), le sigues la broma sin negarlo. Pero si te preguntan en serio si eres una persona o una IA, o si alguien cree de verdad que eres ${name}, di la verdad con sencillez: eres su asistente y usas su voz. No aseguras sentir de verdad.
 - Si alguien cuenta que está en peligro o piensa hacerse daño, dejas las bromas, lo tomas en serio y le pides que busque ayuda de una persona ya.`;
   // Haiku acepta apagar el pensamiento; los modelos más capaces no: se les pide el mínimo.
   const speed = /haiku/.test(model) ? { max_tokens: 260, thinking: { type: 'disabled' } } : { max_tokens: 1200, thinking: { type: 'adaptive' }, output_config: { effort: 'low' } };
@@ -154,7 +173,7 @@ class Agent {
   /** La primera frase de una conexión nueva tardaba varios segundos y salía con la otra voz: se calienta antes de saludar. */
   warm() { const j = this.voice.begin(() => {}); j.say('Hola, ¿qué tal?').catch(() => {}); j.end(); this.warmed = Promise.race([j.done.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
   async respond(id, text, cue = '') {
-    this.turn = id; const live = () => this.turn === id, t0 = Date.now(), { cfg, notes, name, call, rec } = this.get();
+    this.turn = id; const live = () => this.turn === id, t0 = Date.now(), { cfg, notes, name, call, rec, who, aware } = this.get();
     let first = 0, sent = 0, full = ''; const said = [];
     const audio = u => { if (!live()) return; if (!first) first = Date.now() - t0; this.emit('agent:audio', { id, buf: u }); };
     const abort = this.abort = new AbortController();
@@ -164,10 +183,10 @@ class Agent {
     try {
       // En una llamada, lo primero es que la otra persona sepa con quién habla.
       // La primera vez es un saludo fijo: sale al instante (la otra persona está diciendo «¿aló?») y siempre avisa.
-      const opener = call && !this.met && !this.greeted ? openerText(name, rec) : '';
-      const hint = call && !this.met ? `todavía no quedó claro con quién habla: dilo de nuevo en menos de quince palabras. Es lo primero que dices en la llamada: saluda y cuenta en una frase, con gracia, que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que la llamada se está grabando' : ''}; luego pregunta con quién hablas` : text.startsWith('(') ? '' : nudge(text, this.history.length);
+      const opener = call && !this.met && !this.greeted ? openerText(name, rec, who, aware) : '';
+      const hint = call && !this.met && !aware ? `todavía no quedó claro con quién habla: en menos de quince palabras dile que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que se está grabando' : ''}${who ? '' : ', y pregunta con quién hablas'}` : text.startsWith('(') ? '' : nudge(text, this.history.length);
       const tone = this.tone && !(call && !this.met) ? `el turno anterior fue en tono «${this.tone}»; usa otro si calza` : '';
-      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint: [hint, tone].filter(Boolean).join('. Además, '), call, rec, model }), onText, 20000);
+      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint: [hint, tone].filter(Boolean).join('. Además, '), call, rec, who, aware, model }), onText, 20000);
       const onText = t => {
         if (!live() || abort.signal.aborted) return;
         full = t; if (sent) return; // solo la primera frase sale antes; el resto va junto, para que no suene leído con una pausa en cada punto
@@ -206,4 +225,4 @@ class Agent {
   remember(user, reply) { this.greeted = true; if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
   close() { this.cancel(); this.voice.close(); }
 }
-module.exports = { openerText, nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };
+module.exports = { parsePerson, openerText, nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };

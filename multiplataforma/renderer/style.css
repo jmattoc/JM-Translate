@@ -227,7 +227,7 @@ body.voice-mode .copilot { max-height: 32vh; }
 #motorBox select { width: auto; margin: 0; padding: 2px 4px; font: inherit; }
 
 .talk-state { font-size: 15px; margin: 6px 0; }
-.talk-lines { height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.talk-lines { height: min(300px, 32vh); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .talk-msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; font-size: 16px; line-height: 1.4; }
 .talk-msg.you { align-self: flex-end; background: #17301f; }
 .talk-msg.him { align-self: flex-start; background: #26324a; }
