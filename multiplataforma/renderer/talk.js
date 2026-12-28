@@ -136,7 +136,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.laughing) c.push('riéndose');
     if (m.pcm && m.pcm.length > 16000 * 1.3) {
       const r = ownStyle(speechStyle(m.pcm, text, 15, false), T.base, 15, text); if (learn) T.base = r.base;
-if (r.base.n > 3 && r.style.lively > 0.95) c.push('habla con mucho ánimo');
+      if (r.base.n > 3 && r.style.lively > 0.95) c.push('habla con mucho ánimo'); else if (r.base.n > 3 && r.style.lively < 0.1) c.push('habla más apagado que antes');
     }
     return [...new Set(c)].join(', ');
   }

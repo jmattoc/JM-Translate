@@ -4,7 +4,14 @@ const { streamClaude } = require('./ai');
 const tts = require('./tts');
 const WS_URL = process.env.JMC_ELEVEN_WS || 'wss://api.elevenlabs.io';
 const MODEL = 'eleven_v4_turbo';
-const TAGS = ['laughs', 'chuckles', 'sighs', 'excited', 'warm', 'curious', 'surprised', 'annoyed', 'sad', 'serious', 'whispers', 'sarcastic', 'relieved'];
+const SOUNDS = ['laughs', 'chuckles', 'sighs'];
+// Cómo sale la voz: grave, aguda, bajita, rápida… Se describe la voz (no la emoción sola) para que se oiga el cambio.
+const TONES = {
+  'deep, low voice': 'grave, algo importante o una confidencia', 'high, animated voice': 'más agudo, sorpresa o entusiasmo', 'soft, close voice': 'bajito y cercano, cariño o consuelo',
+  'slow, thoughtful': 'despacio, pensándolo', 'quick, excited': 'rápido, con ganas de contar', 'firm, direct': 'firme, seguro', 'playful, teasing': 'juguetón, fastidiando',
+  'warm, relaxed': 'tranquilo, de confianza', 'curious': 'intrigado', 'surprised': 'no se lo esperaba', 'annoyed': 'picado', 'sarcastic': 'irónico', 'sad': 'apagado', 'relieved': 'aliviado', 'whispers': 'susurro, un secreto',
+};
+const TAGS = [...SOUNDS, ...Object.keys(TONES), 'excited', 'warm', 'serious'];
 const TAG_RE = /\[([^\]\n]{1,30})\]/g;
 /** Deja solo las indicaciones permitidas; cualquier otra cosa entre corchetes, listas o asteriscos no se dice. */
 const cleanTags = t => String(t).replace(TAG_RE, (m, x) => (TAGS.includes(x.trim().toLowerCase()) ? `[${x.trim().toLowerCase()}]` : '')).replace(/[*_#`]+/g, '').replace(/[ \t]+/g, ' ');
@@ -66,8 +73,13 @@ Le dicen: «Ya acabé el informe.»
 
 TU ÁNIMO
 - Tienes un ánimo que cambia con la conversación y dura varios turnos. De entrada eres alegre y un poco bromista. Te da risa, te sorprendes, te picas si te fastidian y se lo devuelves con humor. Si te molestaste de verdad, no se te pasa en una frase. Nunca insultas ni humillas.
-- El ánimo se nota sobre todo en lo que dices. Además tienes estas indicaciones, que la voz actúa y no lee: ${TAGS.map(t => `[${t}]`).join(' ')}. Van en inglés, justo antes de lo que afectan. La mayoría de turnos no lleva ninguna; como mucho una. [laughs] o [chuckles] cuando algo da risa. [serious] y [sad] solo si el tema es serio de verdad.
-- Entre paréntesis te llega cómo habló la otra persona, por ejemplo «(se ríe)». Contágiate, sin mencionarlo.
+- El ánimo se nota sobre todo en lo que dices. Pero tu voz también cambia, como la de cualquier persona: sube, baja, se acelera, se pone grave.
+- Cada turno empieza con un tono entre corchetes, escrito tal cual; la voz lo actúa y no lo lee:
+${Object.entries(TONES).map(([t, d]) => `  [${t}] ${d}`).join('\n')}
+- El tono sale de lo que estás diciendo, no al azar, y no es el mismo del turno anterior salvo que el tema lo pida. Si a mitad de la respuesta cambia la idea, cambia también el tono con otra indicación; máximo dos por turno. Por ejemplo: «[surprised] ¿En serio? [deep, low voice] Oye, eso sí es delicado, ah.»
+- Aparte tienes ${SOUNDS.map(t => `[${t}]`).join(' ')}, solo cuando de verdad da risa o pesa.
+- Ayuda a la voz con la escritura: «…» cuando dudas, «¡!» cuando te emocionas, y en MAYÚSCULAS una sola palabra si la recalcas.
+- Entre paréntesis te llega cómo habló la otra persona, por ejemplo «(se ríe)». Contágiate, sin mencionarlo: si habla apagado, bajas tú también; si viene con energía, subes.
 
 LO QUE SABES
 Ahora es ${when}.
@@ -99,7 +111,7 @@ class DialogVoice {
     const q = new URLSearchParams({ model_id: MODEL, output_format: 'pcm_24000', language_code: 'es' });
     const ws = this.ws = new WebSocket(`${WS_URL}/v1/text-to-dialogue/stream-input?${q}`);
     this.opened = new Promise(res => {
-      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.id], voice_settings: this.pro ? { stability: 0.4, clone_strength: 0.9 } : { stability: 0.5 }, xi_api_key: this.cfg.elevenKey })); res(true); };
+      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.id], voice_settings: this.pro ? { stability: 0.25, clone_strength: 0.9 } : { stability: 0.3 }, xi_api_key: this.cfg.elevenKey })); res(true); };
       ws.onclose = e => { res(false); if (this.ws !== ws || this.dead) return; this.fail(`se cerró (${e.code}${e.reason ? ' ' + e.reason : ''})`); };
     });
     ws.onerror = () => {};
@@ -150,7 +162,8 @@ class Agent {
     try {
       // En una llamada, lo primero es que la otra persona sepa con quién habla.
       const hint = call && !this.met ? `es lo primero que dices en la llamada: saluda y cuenta en una frase, con gracia, que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que la llamada se está grabando' : ''}; luego pregunta con quién hablas` : text.startsWith('(') ? '' : nudge(text, this.history.length);
-      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint, call, rec, model }), onText, 20000);
+      const tone = this.tone && !(call && !this.met) ? `el turno anterior fue en tono «${this.tone}»; usa otro si calza` : '';
+      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint: [hint, tone].filter(Boolean).join('. Además, '), call, rec, model }), onText, 20000);
       const onText = t => {
         if (!live() || abort.signal.aborted) return;
         full = t; if (sent) return; // solo la primera frase sale antes; el resto va junto, para que no suene leído con una pausa en cada punto
@@ -177,7 +190,7 @@ class Agent {
         await tts.synthesizeStream({ ...cfg, ttsLang: 'es' }, said.map(plain).join(' '), audio, { pcm: true });
       }
       if (!live()) return { cancelled: true };
-      const out = said.join(' ');
+      const out = said.join(' '), tones = [...out.matchAll(TAG_RE)].map(x => x[1]).filter(x => !SOUNDS.includes(x)); this.tone = tones.length ? tones[tones.length - 1] : '';
       this.log(`[${cue ? '(' + cue + ') ' : ''}${text}] → [${out}] (primer audio ${first} ms, total ${Date.now() - t0} ms)`);
       this.emit('agent:end', { id });
       return { text: plain(out), raw: out, ms: first };

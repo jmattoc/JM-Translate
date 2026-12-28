@@ -35,3 +35,8 @@ test('Asistente en una llamada: sabe que habla con otra persona y cuida los dato
   assert.match(r.system[0].text, /LLAMADA/); assert.match(r.system[0].text, /No des direcciones/);
   assert.doesNotMatch(buildAgentRequest({ text: 'a', model: 'm' }).system[0].text, /LLAMADA/);
 });
+test('Asistente: la voz cambia de tono entre turnos y dentro de la respuesta', () => {
+  assert.strictEqual(cleanTags('[Deep, low voice] Oye. [quick, excited] ¡Ya sé!'), '[deep, low voice] Oye. [quick, excited] ¡Ya sé!');
+  assert.strictEqual(plain('[deep, low voice] Oye.'), 'Oye.');
+  assert.match(buildAgentRequest({ text: 'a', model: 'm' }).system[0].text, /no es el mismo del turno anterior/);
+});
