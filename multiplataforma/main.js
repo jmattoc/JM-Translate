@@ -749,7 +749,7 @@ app.whenReady().then(() => {
   let agent = null;
   // Lo «Personal» (familia, gustos) solo lo usa esta charla; en las reuniones «Responder por mí» no lo ve, salvo que elijas ese grupo.
   // Lo «Privado» (documentos, dirección, teléfonos) ni siquiera se le entrega cuando está en una llamada con otra persona.
-  const agentNotes = (call, who) => { const on = kbActiveNotes(false).filter(n => !call || n.ctx !== 'privado'), ids = new Set(on.map(n => n.id)), now = Date.now(); return [...on.filter(n => !who || n.ctx !== 'personas'), ...(cfg.kbNotes || []).filter(n => (n.ctx === 'personal' || (n.ctx === 'privado' && !call) || (n.ctx === 'personas' && !who)) && !ids.has(n.id) && (!n.until || n.until > now))]; };
+  const agentNotes = (call, who) => { const on = kbActiveNotes(false).filter(n => !call || n.ctx !== 'privado'), ids = new Set(on.map(n => n.id)), now = Date.now(); return [...on.filter(n => !who || n.ctx !== 'personas'), ...(cfg.kbNotes || []).filter(n => (n.ctx === 'personal' || (n.ctx === 'privado' && !call) || (n.ctx === 'personas' && !who)) && !ids.has(n.id) && (!n.until || n.until > now))].map(n => (call && !who && n.ctx === 'personas' ? { ...n, text: n.text.replace(/«[^»]*»/g, '…') } : n)); }; // con un desconocido, los ejemplos de lo que le cuentas a tu gente no se entregan
   const agentStop = () => { if (agent) { agent.close(); agent = null; } engine.stop('charla'); };
   ipcMain.handle('agent:start', async (e, opts = {}) => {
     agentStop();
