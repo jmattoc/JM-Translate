@@ -126,6 +126,19 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const text = el('kbText').value.trim();
     if (!text) { el('kbText').focus(); return; }
     const notes = kbActive(cfg.kbNotes); // de paso se limpian las vencidas
+    const list = kbParseList(text);
+    if (list) { // pegaste una lista: cada línea es una nota; si empieza con «# Nombre», va a ese grupo
+      const contexts = [...(cfg.kbContexts || [])], id = list.name ? kbCtxId(list.name) : ctxId();
+      if (list.name && !contexts.some(c => c.id === id)) contexts.push({ id, name: list.name });
+      const have = new Set(notes.filter(n => (n.ctx || 'general') === id).map(n => n.text.trim()));
+      const fresh = list.lines.filter(t => !have.has(t));
+      for (const t of fresh) notes.push({ id: kbId(), text: t, at: Date.now(), until: null, source: 'typed', ctx: id });
+      el('kbText').value = '';
+      kbSave({ kbContexts: contexts, kbNotes: notes });
+      el('kbPending').textContent = '';
+      window.jmc.log(`BASE lista agregada (${fresh.length} notas en ${list.name || id})`);
+      return;
+    }
     notes.push({ id: kbId(), text, at: Date.now(), until: kbUntil(el('kbScope').value), source: 'typed', ctx: ctxId() });
     el('kbText').value = '';
     kbSave({ kbNotes: notes });
@@ -325,4 +338,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { kbCtxId, kbUntil, kbActive, kbVisible, kbFindCtx, kbUntilLabel, kbSplitWake, kbNamed, kbConfirm };
+/** Una lista pegada («# Personal» y líneas «- …») → { name, lines }, o null si es una nota suelta. */
+function kbParseList(text) {
+  const rows = String(text || '').split(/\r?\n/).map(r => r.trim()).filter(Boolean);
+  const name = /^#\s+/.test(rows[0] || '') ? rows[0].replace(/^#\s+/, '').trim() : '';
+  const lines = rows.filter(r => /^[-*•]\s+/.test(r)).map(r => r.replace(/^[-*•]\s+/, '').trim()).filter(Boolean);
+  return lines.length >= 2 ? { name, lines } : null;
+}
+
+if (typeof module !== 'undefined') module.exports = { kbParseList, kbCtxId, kbUntil, kbActive, kbVisible, kbFindCtx, kbUntilLabel, kbSplitWake, kbNamed, kbConfirm };

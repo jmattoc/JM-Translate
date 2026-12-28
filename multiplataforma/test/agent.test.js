@@ -30,3 +30,8 @@ test('Asistente: a cada modelo se le pide pensar poco de la forma que acepta', (
   assert.strictEqual(buildAgentRequest({ text: 'a', model: 'claude-haiku-5-5' }).thinking.type, 'disabled');
   const r = buildAgentRequest({ text: 'a', model: 'claude-sonnet-5-6' }); assert.strictEqual(r.thinking.type, 'adaptive'); assert.strictEqual(r.output_config.effort, 'low');
 });
+test('Asistente en una llamada: sabe que habla con otra persona y cuida los datos', () => {
+  const r = buildAgentRequest({ text: 'Aló', call: true, model: 'm' });
+  assert.match(r.system[0].text, /LLAMADA/); assert.match(r.system[0].text, /No des direcciones/);
+  assert.doesNotMatch(buildAgentRequest({ text: 'a', model: 'm' }).system[0].text, /LLAMADA/);
+});

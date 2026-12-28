@@ -113,6 +113,11 @@
     <h2>💬 Tu asistente, con tu voz</h2>
     <p class="note">Sabe lo que está en «Lo que sé» y en tu perfil. Es una IA que actúa el ánimo; si lo pones a hablar con otras personas, avísales.</p>
     <label id="talkVoiceRow" class="talk-voice">Mi voz <select id="talkVoice"><option value="pro">Profesional</option><option value="instant">Instantánea</option></select></label>
+    <label class="talk-voice">Habla con <select id="talkWith"><option value="me">👤 Quien está aquí</option><option value="call">📞 La otra persona de una llamada</option></select></label>
+    <div id="talkCall" class="hidden">
+      <p class="note">En WhatsApp (o Meet, Teams, Zoom) elige como micrófono <b id="talkMic">el micrófono virtual</b>. Pulsa Empezar y llama: contesta cuando la otra persona hable. Al inicio dice que es tu asistente. Tu micrófono no se envía.</p>
+      <label class="check"><input id="talkRec" type="checkbox"> <span>Grabar la llamada (él lo avisa al empezar). Queda en Documentos/JM Copilot.</span></label>
+    </div>
     <p id="talkState" class="talk-state" role="status"></p>
     <div id="talkLines" class="talk-lines" aria-live="polite"></div>
     <p id="talkInterim" class="vinterim"></p>

@@ -1,9 +1,9 @@
 // «Conversar con mi asistente»: tú hablas, él contesta con tu voz. Turnos naturales: contesta apenas terminas, y si lo interrumpes se calla.
-/* global PcmPlayer, classifyInterruption, speechStyle, ownStyle, openEnd, physicalMicId, usingHeadphones, echoWords, sameRun, friendly */
+/* global getAudioStream, session, wantListening, stillThinking, PcmPlayer, classifyInterruption, speechStyle, ownStyle, openEnd, physicalMicId, usingHeadphones, echoWords, sameRun, friendly */
 window.addEventListener('DOMContentLoaded', () => {
   const T = { on: false, id: 0, state: 'off', you: '', cue: [], reply: null, player: null, base: null, timer: null };
   const el = id => document.getElementById(id), norm = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9ñ ]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
-  const LABEL = { off: 'Pulsa Empezar y háblale normal.', prep: 'Preparando…', listen: '👂 Te escucho', think: '💭 …', speak: '🗣 Hablando (puedes interrumpirlo)' };
+  const LABEL = { off: 'Pulsa Empezar y háblale normal.', prep: 'Preparando…', wait: '📞 Listo. Llama ya: contesto cuando la otra persona hable.', listen: '👂 Te escucho', think: '💭 …', speak: '🗣 Hablando (puedes interrumpirlo)' };
   const setState = s => { T.state = s; el('talkState').textContent = LABEL[s] || s; el('talk').dataset.state = s; };
   const bubble = (who, text) => { const d = document.createElement('div'); d.className = 'talk-msg ' + who; d.textContent = text; el('talkLines').append(d); el('talkLines').scrollTop = 1e9; return d; };
 
@@ -12,21 +12,40 @@ window.addEventListener('DOMContentLoaded', () => {
     el('talkGo').disabled = true; setState('prep'); el('talkLines').textContent = '';
     try {
       if (voice.on) { await stopVoice(); }
-      const mic = await physicalMicId();
-      T.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      const r = await window.jmc.agentStart(); if (!r.ok) throw new Error(r.error);
-      T.player = new PcmPlayer(['']); await T.player.start(); T.player.lead = 0.08;
+      T.call = el('talkWith').value === 'call'; T.last = null;
+      if (T.call) {
+        if (!(await window.pickVirtualMic())) throw new Error('Falta el micrófono virtual. Revísalo en ⚙ Ajustes.');
+        if (session || wantListening) window.stop(); // los subtítulos no hacen falta y le quitan fuerza a la computadora
+      }
+      const mic = T.call ? '' : await physicalMicId();
+      T.stream = T.call ? await getAudioStream() : await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      const r = await window.jmc.agentStart({ call: T.call, rec: T.call && el('talkRec').checked }); if (!r.ok) throw new Error(r.error);
+      T.player = new PcmPlayer([T.call ? cfg.voiceOutput : '']); await T.player.start(); T.player.lead = 0.08;
       T.ctx = new AudioContext({ sampleRate: 16000 }); await T.ctx.audioWorklet.addModule('pcm-worklet.js');
       const node = new AudioWorkletNode(T.ctx, 'pcm-worklet'); node.port.onmessage = e => { if (T.on) window.jmc.agentAudio(e.data); };
-      T.ctx.createMediaStreamSource(T.stream).connect(node);
+      const src = T.ctx.createMediaStreamSource(T.stream); src.connect(node);
+      if (T.call && el('talkRec').checked) record(src);
       T.on = true; T.you = ''; T.cue = []; T.base = null; T.tick = setInterval(tick, 80);
       el('talkGo').textContent = '⏹ Terminar';
-      ask('(Acaban de empezar a conversar. Saluda corto y con ganas.)', '', true);
+      window.jmc.log('CHARLA empieza ' + (T.call ? 'en una llamada' + (T.rec ? ', grabando' : '') : 'aquí'));
+      if (T.call) setState('wait'); // llama y espera el «aló»
+      else ask('(Acaban de empezar a conversar. Saluda corto y con ganas.)', '', true);
     } catch (err) { el('talkState').textContent = '⚠ ' + friendly(err); await stop(true); }
     finally { T.starting = false; el('talkGo').disabled = false; }
   }
+  /** Graba a los dos: lo que suena en la llamada y la voz del asistente. */
+  function record(src) {
+    const chunks = [], n = new AudioWorkletNode(T.ctx, 'pcm-worklet'), out = T.player.outs[0], d = out.ctx.createMediaStreamDestination();
+    n.port.onmessage = e => chunks.push(new Int16Array(e.data));
+    out.gain.connect(d); src.connect(n); T.ctx.createMediaStreamSource(d.stream).connect(n); T.rec = chunks;
+  }
+  async function saveRec() {
+    const c = T.rec; T.rec = null; if (!c || !c.length) return;
+    const all = new Int16Array(c.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of c) { all.set(x, o); o += x.length; }
+    try { const f = await window.jmc.voiceSaveRec(all.buffer); bubble('sys', '💾 Grabación en Documentos/JM Copilot: ' + f.split(/[\\/]/).pop()); window.jmc.log('CHARLA grabación guardada'); } catch (err) { bubble('sys', '⚠ No pude guardar la grabación: ' + friendly(err)); }
+  }
   async function stop(keepMsg) {
-    T.on = false; clearInterval(T.tick); clearTimeout(T.timer); T.id++; T.reply = null;
+    T.on = false; saveRec(); clearInterval(T.tick); clearTimeout(T.timer); T.id++; T.reply = null;
     window.jmc.agentStop();
     if (T.stream) T.stream.getTracks().forEach(t => t.stop()); T.stream = null;
     if (T.ctx) T.ctx.close().catch(() => {}); T.ctx = null;
@@ -53,7 +72,7 @@ window.addEventListener('DOMContentLoaded', () => {
   function forget() { if (T.reply) { window.jmc.agentCancel(); T.id++; T.reply = null; } }
   /** Se acabó de decir, o lo interrumpiste: queda en la memoria solo lo que se alcanzó a oír. */
   function finish(cut) {
-    const R = T.reply; if (!R) return; T.reply = null; clearTimeout(T.timer);
+    const R = T.reply; if (!R) return; T.reply = null; T.last = { text: R.text, at: performance.now() }; clearTimeout(T.timer);
     let heard = R.raw || R.text;
     if (cut) {
       const total = R.bytes / 48000, f = total ? Math.min(1, (performance.now() - R.startAt) / 1000 / total) : 0, w = heard.split(/\s+/);
@@ -76,7 +95,12 @@ window.addEventListener('DOMContentLoaded', () => {
     else if (type === 'agent:end') R.ended = true;
   });
 
-  const isOwnEcho = text => { const w = echoWords(text), R = T.reply; return !!R && w.length > 0 && sameRun(w, echoWords(R.text)) >= 0.7; };
+  const isOwnEcho = (text, pcm) => {
+    const w = echoWords(text), said = [T.reply && T.reply.text, T.last && performance.now() - T.last.at < 6000 && T.last.text].filter(Boolean), same = w.length ? Math.max(0, ...said.map(s => sameRun(w, echoWords(s)))) : 0;
+    if (T.reply && T.reply.startAt && same >= 0.7) return true;
+    if (T.call && w.length >= 3 && same >= 0.8) return true;
+    return !!(T.call && pcm && said.length && window.echoGuard.check(pcm, same)); // en una llamada, su propia voz puede volver por el teléfono del otro
+  };
   function hear(m) {
     if (!T.on) return;
     if (m.type === 'NonSpeech' && m.kind === 'risa') { // se rió
@@ -88,8 +112,8 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.type !== 'Results') return;
     const text = (m.channel.alternatives[0].transcript || '').trim(); if (!text) return;
     const R = T.reply, speaking = R && R.startAt;
+    if ((speaking || T.call) && isOwnEcho(text, m.pcm)) return;
     if (speaking) {
-      if (isOwnEcho(text)) return;
       const k = classifyInterruption(text);
       if (k === 'no') return;                                   // «ajá», «sí»: sigue hablando
       if (k === 'maybe' && !m.is_final) { T.player.duck(0.4, 900); return; }
@@ -119,6 +143,10 @@ if (r.base.n > 3 && r.style.lively > 0.95) c.push('habla con mucho ánimo');
 
   el('talkVoice').onchange = async () => { cfg = await window.jmc.setConfig({ talkVoice: el('talkVoice').value }); if (T.on) { await stop(); start(); } };
   el('homeTalk').onclick = el('talkBtn').onclick = () => { el('talkVoice').value = cfg.talkVoice === 'instant' ? 'instant' : 'pro'; el('talkVoiceRow').classList.toggle('hidden', !cfg.elevenVoicePro || !cfg.elevenInstantId); el('talk').showModal(); setState('off'); };
+  el('talkWith').onchange = () => {
+    const call = el('talkWith').value === 'call'; el('talkCall').classList.toggle('hidden', !call); if (T.on) stop();
+    if (call) window.pickVirtualMic().then(async () => { const d = (await navigator.mediaDevices.enumerateDevices()).find(x => x.kind === 'audiooutput' && x.deviceId === cfg.voiceOutput); if (d && d.label) el('talkMic').textContent = '«' + d.label.replace(/\s*\(.*\)$/, '').replace('CABLE Input', 'CABLE Output') + '»'; });
+  };
   el('talkGo').onclick = () => (T.on ? stop() : start());
   el('talkClose').onclick = () => el('talk').close();
   el('talk').addEventListener('close', () => { if (T.on) stop(); });

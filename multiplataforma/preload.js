@@ -68,7 +68,7 @@ contextBridge.exposeInMainWorld('jmc', {
   voiceEnd: () => ipcRenderer.send('voice:end'),
   usage: () => ipcRenderer.invoke('usage:get'),
   meetingCheck: () => ipcRenderer.invoke('meeting:check'),
-  agentStart: () => ipcRenderer.invoke('agent:start'),
+  agentStart: opts => ipcRenderer.invoke('agent:start', opts),
   agentAudio: buf => ipcRenderer.send('agent:audioIn', buf),
   agentSay: (id, text, cue) => ipcRenderer.invoke('agent:say', id, text, cue),
   agentCancel: () => ipcRenderer.send('agent:cancel'),

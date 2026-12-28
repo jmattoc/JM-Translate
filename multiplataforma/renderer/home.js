@@ -34,6 +34,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return !!v;
   }
 
+  window.pickVirtualMic = pickVirtualMic;
+
   const LANG = { en: 'inglés', es: 'español' };
   const lang = () => (cfg.voiceLang === 'es' ? 'es' : 'en');
   const onlyMe = () => cfg.onlyMyVoice !== false && !!cfg.voicePrint;

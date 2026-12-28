@@ -349,3 +349,9 @@ test('El entusiasmo se mide contra la propia persona: normal queda como la voz e
   assert.ok(say(13, 20).speed > 1.1, 'más rápido que de costumbre');
   assert.ok(say(13, 11).speed < 0.92);
 });
+
+test('Lo que sé: una lista pegada se vuelve varias notas en su grupo', () => {
+  const { kbParseList } = require('../renderer/kb');
+  assert.deepStrictEqual(kbParseList('# Personal\n\n- Nací en Lima.\n- Tengo tres hijos.\n'), { name: 'Personal', lines: ['Nací en Lima.', 'Tengo tres hijos.'] });
+  assert.strictEqual(kbParseList('Hoy no puedo ir a la reunión'), null);
+});

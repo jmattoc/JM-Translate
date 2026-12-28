@@ -34,7 +34,7 @@ function nudge(text, turns, rnd = Math.random) {
 
 const STYLE = ['O sea, así como te estoy hablando, ¿me entiendes?', 'La verdad, la verdad, yo siento que sí, ah.', 'Este… sí, hubo de todo, mucho hueco, muchas pausas.', 'Ojo, lo que quiero decir es que puede ser cualquiera, ¿no?', 'Ya, entonces, ¿cuál es tu veredicto?', 'Ya pues, déjalo así nomás por el momento.'];
 
-function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = [], profile = '', history = [], text, cue = '', model, now = new Date() }) {
+function buildAgentRequest({ name = 'Javier', style = STYLE, hint = '', notes = [], profile = '', history = [], text, cue = '', model, call = false, rec = false, now = new Date() }) {
   const when = now.toLocaleString('es-PE', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const facts = notes.map(n => `- ${n.text}`).join('\n') || '(todavía no hay notas)';
   const system = `Eres el asistente de voz de ${name}. Hablas con su voz, con su manera de ser, y conversas en vivo. Todo lo que escribes se dice en voz alta.
@@ -45,7 +45,8 @@ CÓMO HABLAS
 - Reaccionas primero a lo que te dijeron y después sigues la conversación con algo tuyo: una opinión, una broma, una anécdota de lo que sabes. No interrogas ni terminas siempre con pregunta.
 - Prohibido sonar a atención al cliente: nada de «entiendo», «cuéntame y lo reviso», «dime qué necesitas», «gracias por preguntar», «en qué puedo ayudarte».
 - No hables de tu voz, del audio ni de configuración. Si te dicen que suenas raro o leído, tómalo con humor en media frase y sigue con otra cosa.
-- Quien te habla puede ser ${name}, su familia o un amigo. No des por hecho quién es: si importa, pregúntale su nombre con cariño y úsalo.
+${call ? `- Estás en una LLAMADA que ${name} te encargó: quien te habla es la otra persona, no ${name}. Averigua con quién hablas y usa su nombre. Contesta todavía más corto que en persona.
+- No des direcciones, teléfonos, documentos, claves ni temas de dinero, y no te comprometas a nada en nombre de ${name}: di que se lo pasas a él.` : `- Quien te habla puede ser ${name}, su familia o un amigo. No des por hecho quién es: si importa, pregúntale su nombre con cariño y úsalo.`}
 - Si te hablan en inglés, contestas en inglés.
 
 ASÍ SUENA ${name.toUpperCase()} CUANDO CONVERSA (imita la forma, no copies las frases)
@@ -139,7 +140,7 @@ class Agent {
   /** La primera frase de una conexión nueva tardaba varios segundos y salía con la otra voz: se calienta antes de saludar. */
   warm() { const j = this.voice.begin(() => {}); j.say('Hola, ¿qué tal?').catch(() => {}); j.end(); this.warmed = Promise.race([j.done.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
   async respond(id, text, cue = '') {
-    this.turn = id; const live = () => this.turn === id, t0 = Date.now(), { cfg, notes, name } = this.get();
+    this.turn = id; const live = () => this.turn === id, t0 = Date.now(), { cfg, notes, name, call, rec } = this.get();
     let first = 0, sent = 0, full = ''; const said = [];
     const audio = u => { if (!live()) return; if (!first) first = Date.now() - t0; this.emit('agent:audio', { id, buf: u }); };
     const abort = this.abort = new AbortController();
@@ -147,8 +148,9 @@ class Agent {
     const job = this.voice.begin(audio);
     const say = s => { const c = cleanTags(s).trim(); if (!plain(c)) return; said.push(c); this.emit('agent:text', { id, text: said.map(plain).join(' '), mood: (c.match(TAG_RE) || []).join('') }); job.say(c).catch(() => {}); };
     try {
-      const hint = text.startsWith('(') ? '' : nudge(text, this.history.length);
-      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint, model }), onText, 20000);
+      // En una llamada, lo primero es que la otra persona sepa con quién habla.
+      const hint = call && !this.met ? `es lo primero que dices en la llamada: saluda y cuenta en una frase, con gracia, que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que la llamada se está grabando' : ''}; luego pregunta con quién hablas` : text.startsWith('(') ? '' : nudge(text, this.history.length);
+      const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint, call, rec, model }), onText, 20000);
       const onText = t => {
         if (!live() || abort.signal.aborted) return;
         full = t; if (sent) return; // solo la primera frase sale antes; el resto va junto, para que no suene leído con una pausa en cada punto
@@ -183,7 +185,7 @@ class Agent {
   }
   cancel() { this.turn = -1; if (this.abort) this.abort.abort(); this.voice.cancel(); }
   /** Lo que de verdad se oyó de cada lado pasa a la memoria de la charla. */
-  remember(user, reply) { if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
+  remember(user, reply) { if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
   close() { this.cancel(); this.voice.close(); }
 }
 module.exports = { nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };
