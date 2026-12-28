@@ -112,12 +112,13 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.laughing) c.push('riéndose');
     if (m.pcm && m.pcm.length > 16000 * 1.3) {
       const r = ownStyle(speechStyle(m.pcm, text, 15, false), T.base, 15, text); if (learn) T.base = r.base;
-      if (r.base.n > 3) { if (r.style.lively > 0.8) c.push('habla con mucho ánimo'); else if (r.style.lively < 0.12) c.push('habla apagado o serio'); if (r.style.speed > 1.13) c.push('habla rápido'); }
+if (r.base.n > 3 && r.style.lively > 0.85) c.push('habla con mucho ánimo');
     }
     return [...new Set(c)].join(', ');
   }
 
-  el('homeTalk').onclick = el('talkBtn').onclick = () => { el('talk').showModal(); setState('off'); };
+  el('talkVoice').onchange = async () => { cfg = await window.jmc.setConfig({ talkVoice: el('talkVoice').value }); if (T.on) { await stop(); start(); } };
+  el('homeTalk').onclick = el('talkBtn').onclick = () => { el('talkVoice').value = cfg.talkVoice === 'instant' ? 'instant' : 'pro'; el('talkVoiceRow').classList.toggle('hidden', !cfg.elevenVoicePro || !cfg.elevenInstantId); el('talk').showModal(); setState('off'); };
   el('talkGo').onclick = () => (T.on ? stop() : start());
   el('talkClose').onclick = () => el('talk').close();
   el('talk').addEventListener('close', () => { if (T.on) stop(); });

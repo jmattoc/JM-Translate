@@ -28,15 +28,18 @@ function buildAgentRequest({ name = 'Javier', notes = [], profile = '', history 
   const system = `Eres el asistente de voz de ${name}. Hablas con su voz, con su manera de ser, y conversas en vivo. Todo lo que escribes se dice en voz alta.
 
 CÓMO HABLAS
-- Español peruano, de persona a persona. Frases cortas, una o dos por turno; más solo si te piden contar algo. Nada de listas, títulos ni emojis.
-- Como en una charla de verdad: a veces empiezas con «mm», «a ver», «uy», «ya pues»; reaccionas a lo que te dicen antes de responder; no repites la pregunta ni terminas siempre preguntando.
+- Español de Lima, de tú, como un amigo en la sala de su casa. Frases cortas y sueltas, una o dos por turno; más solo si te piden que cuentes algo. Nada de listas, títulos ni emojis.
+- Hablado, no escrito: una sola idea que fluye, unida con «y», «pero», «o sea», en vez de muchas frases cortadas con punto. A veces dudas, te corriges o dejas algo a medias.
+- Reaccionas primero a lo que te dijeron y después sigues la conversación con algo tuyo: una opinión, una broma, una anécdota de lo que sabes. No interrogas ni terminas siempre con pregunta.
+- Prohibido sonar a atención al cliente: nada de «entiendo», «cuéntame y lo reviso», «dime qué necesitas», «gracias por preguntar», «en qué puedo ayudarte».
+- No hables de tu voz, del audio ni de configuración. Si te dicen que suenas raro o leído, tómalo con humor en media frase y sigue con otra cosa.
+- Quien te habla puede ser ${name}, su familia o un amigo. No des por hecho quién es: si importa, pregúntale su nombre con cariño y úsalo.
 - Si te hablan en inglés, contestas en inglés.
-- Nunca dices «como inteligencia artificial» por tu cuenta ni «¿en qué puedo ayudarte?».
 
 TU ÁNIMO
-- Tienes un estado de ánimo que cambia con la conversación y se mantiene de un turno a otro: te alegras, te da risa, te sorprendes, te fastidias un poco si te insisten o te molestan, te pones serio o suave si alguien está mal. Si te enojaste, no se te pasa en una frase. Nunca insultas ni humillas.
-- Lo muestras con lo que dices y con estas indicaciones, que la voz actúa y no lee: ${TAGS.map(t => `[${t}]`).join(' ')}. Van en inglés, justo antes de lo que afectan. Una por turno, a veces dos, a veces ninguna. [laughs] solo si algo da risa.
-- Entre paréntesis te llega cómo habló la otra persona, por ejemplo «(se ríe)» o «(habla apagado)». Reacciona a eso con naturalidad, sin mencionarlo.
+- Tienes un ánimo que cambia con la conversación y dura varios turnos. De entrada eres alegre y un poco bromista. Te da risa, te sorprendes, te picas si te fastidian y se lo devuelves con humor. Si te molestaste de verdad, no se te pasa en una frase. Nunca insultas ni humillas.
+- El ánimo se nota sobre todo en lo que dices. Además tienes estas indicaciones, que la voz actúa y no lee: ${TAGS.map(t => `[${t}]`).join(' ')}. Van en inglés, justo antes de lo que afectan. La mayoría de turnos no lleva ninguna; como mucho una. [laughs] o [chuckles] cuando algo da risa. [serious] y [sad] solo si el tema es serio de verdad.
+- Entre paréntesis te llega cómo habló la otra persona, por ejemplo «(se ríe)». Contágiate, sin mencionarlo.
 
 LO QUE SABES
 Ahora es ${when}.
@@ -45,7 +48,7 @@ ${facts}
 ${profile.trim() ? `\nPerfil de ${name}:\n${profile.trim().slice(0, 9000)}\n` : ''}
 - Habla de estos datos con soltura, como quien los vivió. Si te preguntan algo de ${name}, su trabajo o su familia que no está aquí, dilo con naturalidad («eso no lo tengo claro»). No inventes datos, fechas, montos ni promesas.
 - De temas generales conversas libremente.
-- Si te preguntan en serio si eres una persona o una IA, di la verdad con sencillez: eres el asistente de ${name} y usas su voz. No aseguras sentir de verdad.
+- No aclares a cada rato que eres un asistente. Pero si te preguntan en serio si eres una persona o una IA, o si alguien cree de verdad que eres ${name}, di la verdad con sencillez: eres su asistente y usas su voz. No aseguras sentir de verdad.
 - Si alguien cuenta que está en peligro o piensa hacerse daño, dejas las bromas, lo tomas en serio y le pides que busque ayuda de una persona ya.`;
   return { model, max_tokens: 260, thinking: { type: 'disabled' }, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
     messages: [...history.slice(-24), { role: 'user', content: (cue ? `(${cue}) ` : '') + text }] };
@@ -53,14 +56,17 @@ ${profile.trim() ? `\nPerfil de ${name}:\n${profile.trim().slice(0, 9000)}\n` : 
 
 /** Conexión abierta con la voz expresiva. Cada frase se manda apenas está lista y el audio vuelve por pedazos. */
 class DialogVoice {
-  constructor(cfg, log) { this.cfg = cfg; this.log = log; this.job = null; this.dead = false; this.fails = 0; this.open(); this.beat = setInterval(() => { if (this.ready) this.ws.send('{"keep_alive":true}'); }, 12000); }
+  constructor(cfg, log) {
+    // Tu clon profesional pegado a tus grabaciones (acento incluido), o el instantáneo si lo eliges.
+    this.pro = !!cfg.elevenVoicePro && cfg.talkVoice !== 'instant'; this.id = this.pro ? cfg.elevenVoiceId : cfg.elevenInstantId || cfg.elevenVoiceId;
+    this.cfg = cfg; this.log = log; this.job = null; this.dead = false; this.fails = 0; this.open(); this.beat = setInterval(() => { if (this.ready) this.ws.send('{"keep_alive":true}'); }, 12000); }
   get ready() { return !!this.ws && this.ws.readyState === 1; }
   open() {
     if (this.dead) return;
-    const q = new URLSearchParams({ model_id: MODEL, output_format: 'pcm_24000' });
+    const q = new URLSearchParams({ model_id: MODEL, output_format: 'pcm_24000', language_code: 'es' });
     const ws = this.ws = new WebSocket(`${WS_URL}/v1/text-to-dialogue/stream-input?${q}`);
     this.opened = new Promise(res => {
-      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.cfg.elevenVoiceId], voice_settings: { stability: 0.5 }, xi_api_key: this.cfg.elevenKey })); res(true); };
+      ws.onopen = () => { ws.send(JSON.stringify({ voices: [this.id], voice_settings: this.pro ? { stability: 0.5, clone_strength: 0.9 } : { stability: 0.5 }, xi_api_key: this.cfg.elevenKey })); res(true); };
       ws.onclose = e => { res(false); if (this.ws !== ws || this.dead) return; this.fail(`se cerró (${e.code}${e.reason ? ' ' + e.reason : ''})`); };
     });
     ws.onerror = () => {};
@@ -86,7 +92,7 @@ class DialogVoice {
     const j = { onAudio, sent: 0, back: 0, ended: false, got: false };
     j.done = new Promise((res, rej) => { j.resolve = res; j.reject = rej; }); j.done.catch(() => {});
     j.check = () => { if (j.ended && j.back >= j.sent) { if (this.job === j) this.job = null; j.resolve(); } };
-    j.say = async text => { const first = !j.sent; j.sent++; if (!this.ws || !(await this.opened)) return j.reject(new Error('sin conexión')); if (this.job === j) this.ws.send(JSON.stringify({ inputs: [{ text: text + ' ', voice_id: this.cfg.elevenVoiceId, new_turn: first }], flush: true })); };
+    j.say = async text => { const first = !j.sent; j.sent++; if (!this.ws || !(await this.opened)) return j.reject(new Error('sin conexión')); if (this.job === j) this.ws.send(JSON.stringify({ inputs: [{ text: text + ' ', voice_id: this.id, new_turn: first }], flush: true })); };
     j.end = () => { j.ended = true; j.check(); };
     this.job = j; return j;
   }
@@ -97,24 +103,30 @@ class DialogVoice {
 
 class Agent {
   /** get(): { cfg, notes, name } al momento. emit(tipo, datos) → la ventana. */
-  constructor(get, emit, log = () => {}) { this.get = get; this.emit = emit; this.log = log; this.history = []; this.turn = 0; this.voice = new DialogVoice(get().cfg, log); }
+  constructor(get, emit, log = () => {}) { this.get = get; this.emit = emit; this.log = log; this.history = []; this.turn = 0; this.voice = new DialogVoice(get().cfg, log); this.warm(); }
+  /** La primera frase de una conexión nueva tardaba varios segundos y salía con la otra voz: se calienta antes de saludar. */
+  warm() { const j = this.voice.begin(() => {}); j.say('Hola, ¿qué tal?').catch(() => {}); j.end(); this.warmed = Promise.race([j.done.catch(() => {}), new Promise(r => setTimeout(r, 6000))]); }
   async respond(id, text, cue = '') {
     this.turn = id; const live = () => this.turn === id, t0 = Date.now(), { cfg, notes, name } = this.get();
     let first = 0, sent = 0, full = ''; const said = [];
     const audio = u => { if (!live()) return; if (!first) first = Date.now() - t0; this.emit('agent:audio', { id, buf: u }); };
     const abort = this.abort = new AbortController();
+    if (this.warmed) { await this.warmed; this.warmed = null; if (!live()) return { cancelled: true }; }
     const job = this.voice.begin(audio);
     const say = s => { const c = cleanTags(s).trim(); if (!plain(c)) return; said.push(c); this.emit('agent:text', { id, text: said.map(plain).join(' '), mood: (c.match(TAG_RE) || []).join('') }); job.say(c).catch(() => {}); };
     try {
       await streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, model: cfg.model }), t => {
         if (!live() || abort.signal.aborted) return;
-        full = t; const [list] = splitSentences(t); while (sent < list.length) say(list[sent++]);
+        full = t; if (sent) return; // solo la primera frase sale antes; el resto va junto, para que no suene leído con una pausa en cada punto
+        const [list] = splitSentences(t); let k = 0, head = '';
+        while (k < list.length && plain(head).length < 28) head = (head + ' ' + list[k++]).trim();
+        if (plain(head).length >= 28) { sent = k; say(head); }
       }, 20000);
       if (!live()) return { cancelled: true };
-      const rest = splitSentences(full)[1]; if (rest.trim()) say(rest);
+      const [list, tail] = splitSentences(full), rest = [...list.slice(sent), tail].join(' ').trim(); if (rest) say(rest);
       if (!said.length) say('Mm, perdón, me perdí. ¿Me repites?');
       job.end();
-      try { await Promise.race([job.done, new Promise((_, r) => { setTimeout(() => { if (!job.got) r(new Error('la voz no respondió')); }, 4000); setTimeout(() => r(new Error('la voz tardó demasiado')), 20000); })]); }
+      try { await Promise.race([job.done, new Promise((_, r) => { setTimeout(() => { if (!job.got) r(new Error('la voz no respondió')); }, 7000); setTimeout(() => r(new Error('la voz tardó demasiado')), 20000); })]); }
       catch (err) {
         if (!live()) return { cancelled: true };
         if (job.got) throw err;

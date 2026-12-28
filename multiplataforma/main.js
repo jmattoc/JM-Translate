@@ -25,6 +25,7 @@ const DEFAULTS = {
   hideFromCapture: true,
   alwaysOnTop: true,
   copilot: true,
+  talkVoice: 'pro',          // «Conversar»: 'pro' = clon profesional · 'instant' = instantáneo
   micEngine: 'local',        // motor de tu micrófono en español: 'local' | 'deepgram'
   dgMigrated: 0,             // 2 = ya se volvió al motor de la computadora por defecto
   engine: 'local',           // 'local' = en tu computadora, gratis; 'deepgram' = en la nube

@@ -232,3 +232,6 @@ body.voice-mode .copilot { max-height: 32vh; }
 .talk-msg.you { align-self: flex-end; background: #17301f; }
 .talk-msg.him { align-self: flex-start; background: #26324a; }
 .talk-msg.sys { align-self: center; font-size: 13px; background: #4a3a12; }
+.talk-voice { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.talk-voice.hidden { display: none; }
+.talk-voice select { width: auto; margin: 0; }
