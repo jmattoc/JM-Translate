@@ -748,7 +748,8 @@ app.whenReady().then(() => {
   // ── «Conversar»: el asistente con tu voz ──
   let agent = null;
   // Lo «Personal» (familia, gustos) solo lo usa esta charla; en las reuniones «Responder por mí» no lo ve, salvo que elijas ese grupo.
-  const agentNotes = () => { const on = kbActiveNotes(false), ids = new Set(on.map(n => n.id)), now = Date.now(); return [...on, ...(cfg.kbNotes || []).filter(n => n.ctx === 'personal' && !ids.has(n.id) && (!n.until || n.until > now))]; };
+  // Lo «Privado» (documentos, dirección, teléfonos) ni siquiera se le entrega cuando está en una llamada con otra persona.
+  const agentNotes = call => { const on = kbActiveNotes(false).filter(n => !call || n.ctx !== 'privado'), ids = new Set(on.map(n => n.id)), now = Date.now(); return [...on, ...(cfg.kbNotes || []).filter(n => (n.ctx === 'personal' || (n.ctx === 'privado' && !call)) && !ids.has(n.id) && (!n.until || n.until > now))]; };
   const agentStop = () => { if (agent) { agent.close(); agent = null; } engine.stop('charla'); };
   ipcMain.handle('agent:start', async (e, opts = {}) => {
     agentStop();
@@ -757,7 +758,7 @@ app.whenReady().then(() => {
     try { await ensureModels(MODELS_DIR, text => send('stt:progress', text)); await ensureClonedVoice(); } catch (err) { return { ok: false, error: err.message }; }
     if (!cfg.elevenVoiceId) return { ok: false, error: 'Todavía no hay una voz clonada (⚙ Ajustes → Clonar mi voz).' };
     net.warm(cfg);
-    agent = new (require('./agent').Agent)(() => ({ cfg, notes: agentNotes(), name: (cfg.kbMyName || 'Javier').trim() || 'Javier', call: !!opts.call, rec: !!opts.rec }), send, t => logLine('CHARLA ' + t));
+    agent = new (require('./agent').Agent)(() => ({ cfg, notes: agentNotes(!!opts.call), name: (cfg.kbMyName || 'Javier').trim() || 'Javier', call: !!opts.call, rec: !!opts.rec }), send, t => logLine('CHARLA ' + t));
     return engine.start('charla', MODELS_DIR, { guessEnd: true, passNonSpeech: true }, m => send('agent:stt', m), err => logLine('CHARLA motor: ' + err));
   });
   ipcMain.on('agent:audioIn', (_e, buf) => engine.audio('charla', buf));
