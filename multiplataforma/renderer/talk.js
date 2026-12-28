@@ -12,17 +12,18 @@ window.addEventListener('DOMContentLoaded', () => {
     el('talkGo').disabled = true; setState('prep'); el('talkLines').textContent = '';
     try {
       if (voice.on) { await stopVoice(); }
-      T.call = el('talkWith').value === 'call'; T.last = null;
+      T.call = el('talkWith').value === 'call'; T.last = null; T.spoke = T.heard = false;
       if (T.call) {
         if (!(await window.pickVirtualMic())) throw new Error('Falta el micrófono virtual. Revísalo en ⚙ Ajustes.');
-        if (session || wantListening) window.stop(); // los subtítulos no hacen falta y le quitan fuerza a la computadora
       }
+      if (session || wantListening) window.stop(); // los subtítulos no hacen falta y le quitan fuerza a la computadora
       const mic = T.call ? '' : await physicalMicId();
       T.stream = T.call ? await getAudioStream() : await navigator.mediaDevices.getUserMedia({ audio: { ...(mic ? { deviceId: { exact: mic } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       const r = await window.jmc.agentStart({ call: T.call, who: T.call ? el('talkWho').value : '', aware: el('talkAware').checked, rec: T.call && el('talkRec').checked }); if (!r.ok) throw new Error(r.error);
       T.player = new PcmPlayer([T.call ? cfg.voiceOutput : '']); await T.player.start(); T.player.lead = 0.08;
       T.ctx = new AudioContext({ sampleRate: 16000 }); await T.ctx.audioWorklet.addModule('pcm-worklet.js');
-      const node = new AudioWorkletNode(T.ctx, 'pcm-worklet'); node.port.onmessage = e => { if (T.on) window.jmc.agentAudio(e.data); };
+      const node = new AudioWorkletNode(T.ctx, 'pcm-worklet'); node.port.onmessage = e => { if (!T.on) return; if (T.call && !T.heard) ringing(e.data); window.jmc.agentAudio(e.data); };
+      T.ring = { on: 0, off: 0, rang: false };
       const src = T.ctx.createMediaStreamSource(T.stream); src.connect(node);
       if (T.call && el('talkRec').checked) record(src);
       T.on = true; T.you = ''; T.cue = []; T.base = null; T.tick = setInterval(tick, 80);
@@ -32,6 +33,16 @@ window.addEventListener('DOMContentLoaded', () => {
       else ask('(Acaban de empezar a conversar. Saluda en menos de seis palabras, normal.)', '', true);
     } catch (err) { el('talkState').textContent = '⚠ ' + friendly(err); await stop(true); }
     finally { T.starting = false; el('talkGo').disabled = false; }
+  }
+  /** Timbra «tuuu… tuuu…» y de pronto deja de timbrar: contestaron. Si nadie dice «aló», habla él primero (si no, los dos esperan callados). */
+  function ringing(buf) {
+    if (T.reply || (T.last && performance.now() - T.last.at < 1500)) { T.ring = { on: 0, off: 0, rang: false }; return; } // eso es su propia voz
+    const x = new Int16Array(buf), r = T.ring, s = x.length / 16000; let e = 0; for (const v of x) e += v * v;
+    if (Math.sqrt(e / (x.length || 1)) > 400) { r.on += s; r.off = 0; return; }
+    r.off += s; if (r.off > 0.3) { if (r.on > 1.2) r.rang = true; r.on = 0; }
+    // Ya había saludado al aire y volvió a timbrar: era otra llamada, el saludo (y el aviso) no lo oyó nadie.
+    if (T.spoke && r.rang && r.off > 3 && !T.reply) { T.spoke = false; T.last = null; window.jmc.agentRemember(null); window.jmc.log('CHARLA volvió a timbrar: empieza de nuevo'); }
+    if (r.rang && r.off > 5.5 && !T.reply) { r.rang = false; window.jmc.log('CHARLA dejó de timbrar y nadie habla: saluda primero'); ask('(Contestaron, pero todavía nadie habla.)', '', true); }
   }
   /** Graba a los dos: lo que suena en la llamada y la voz del asistente. */
   function record(src) {
@@ -55,12 +66,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
   /** Pide la respuesta. Hasta que se confirma que terminaste de hablar, el audio se guarda sin sonar. */
   function ask(text, cue, go) {
-    const R = T.reply = { id: ++T.id, user: text, key: norm(text), go: !!go, held: [], text: '', bytes: 0, startAt: 0, ended: false, hidden: text.startsWith('(Acaban') };
+    const R = T.reply = { id: ++T.id, user: text, key: norm(text), go: !!go, held: [], text: '', bytes: 0, startAt: 0, ended: false, hidden: /^\((Acaban|Contestaron)/.test(text) };
     if (go) commit(R);
     window.jmc.agentSay(R.id, text, cue).then(r => { if (T.reply !== R || !r) return; if (r.error) { bubble('sys', '⚠ ' + friendly(r.error)); T.reply = null; setState('listen'); } else if (r.raw) R.raw = r.raw; }).catch(() => {});
   }
   function commit(R) {
-    R.go = true; if (!R.hidden && !R.shown) { R.shown = bubble('you', R.user); }
+    R.go = true; T.spoke = true; if (!R.hidden && !R.shown) { R.shown = bubble('you', R.user); }
     if (T.state !== 'speak') setState('think');
     R.held.splice(0).forEach(u => play(R, u));
   }
@@ -99,7 +110,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const w = echoWords(text), said = [T.reply && T.reply.text, T.last && performance.now() - T.last.at < 6000 && T.last.text].filter(Boolean), same = w.length ? Math.max(0, ...said.map(s => sameRun(w, echoWords(s)))) : 0;
     if (T.reply && T.reply.startAt && same >= 0.7) return true;
     if (T.call && w.length >= 3 && same >= 0.8) return true;
-    return !!(T.call && pcm && said.length && window.echoGuard.check(pcm, same)); // en una llamada, su propia voz puede volver por el teléfono del otro
+    // Su propia voz vuelve por el teléfono del otro o por los parlantes: se compara el sonido, así alguien que lo imita sí cuenta.
+    return !!(pcm && said.length && (T.call || same >= 0.5) && window.echoGuard.check(pcm, same));
   };
   function hear(m) {
     if (!T.on) return;
@@ -112,7 +124,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.type !== 'Results') return;
     const text = (m.channel.alternatives[0].transcript || '').trim(); if (!text) return;
     const R = T.reply, speaking = R && R.startAt;
-    if ((speaking || T.call) && isOwnEcho(text, m.pcm)) return;
+    if ((speaking || T.call || T.last) && isOwnEcho(text, m.pcm)) return;
     if (speaking) {
       if (T.call && /^(al[oó]|hal[oó]|hola|s[ií])$/i.test(text.replace(/[¿?¡!.,\s]/g, ''))) return; // «¿aló?» encima de su voz: se cruzaron, no lo está callando
       const k = classifyInterruption(text);
@@ -125,6 +137,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const now = T.reply;
     if (m.guess) { if (!open && (!now || norm(full) !== now.key)) { if (now) forget(); ask(full, cueOf(m, text, false), false); } return; }
     // Fin de frase confirmado
+    T.heard = true;
     el('talkInterim').textContent = ''; const cue = cueOf(m, text, true); T.you = full;
     clearTimeout(T.timer);
     const send = () => { const r = T.reply; if (r && r.key === norm(T.you)) commit(r); else { if (r) forget(); ask(T.you, cue, true); } };
@@ -137,7 +150,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (m.laughing) c.push('riéndose');
     if (m.pcm && m.pcm.length > 16000 * 1.3) {
       const r = ownStyle(speechStyle(m.pcm, text, 15, false), T.base, 15, text); if (learn) T.base = r.base;
-      if (r.base.n > 3 && r.style.lively > 0.95) c.push('habla con mucho ánimo'); else if (r.base.n > 3 && r.style.lively < 0.1) c.push('habla más apagado que antes');
+      if (r.base.n > 6 && r.style.lively >= 1) c.push('habla con mucho ánimo'); // «apagado» se equivocaba seguido y él lo comentaba
     }
     return [...new Set(c)].join(', ');
   }

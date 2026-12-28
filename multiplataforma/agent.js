@@ -222,7 +222,7 @@ class Agent {
   }
   cancel() { this.turn = -1; if (this.abort) this.abort.abort(); this.voice.cancel(); }
   /** Lo que de verdad se oyó de cada lado pasa a la memoria de la charla. */
-  remember(user, reply) { this.greeted = true; if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
+  remember(user, reply) { if (user === null) { this.history = []; this.met = this.greeted = false; return; } this.greeted = true; if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
   close() { this.cancel(); this.voice.close(); }
 }
 module.exports = { parsePerson, openerText, nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };
