@@ -114,6 +114,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const R = T.reply, speaking = R && R.startAt;
     if ((speaking || T.call) && isOwnEcho(text, m.pcm)) return;
     if (speaking) {
+      if (T.call && /^(al[oó]|hal[oó]|hola|s[ií])$/i.test(text.replace(/[¿?¡!.,\s]/g, ''))) return; // «¿aló?» encima de su voz: se cruzaron, no lo está callando
       const k = classifyInterruption(text);
       if (k === 'no') return;                                   // «ajá», «sí»: sigue hablando
       if (k === 'maybe' && !m.is_final) { T.player.duck(0.4, 900); return; }

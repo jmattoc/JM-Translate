@@ -29,6 +29,8 @@ function splitSentences(text) {
   return [out, text.slice(from)];
 }
 
+const openerText = (name, rec) => `[warm, relaxed] ¡Aló! Soy el asistente de ${name}, una inteligencia artificial con su voz.${rec ? ' Ah, y se está grabando.' : ''} ¿Con quién hablo?`;
+
 /** Una persona no contesta siempre con el mismo molde: a veces solo reacciona, a veces opina, a veces retoma algo de antes. */
 function nudge(text, turns, rnd = Math.random) {
   const r = rnd();
@@ -161,7 +163,9 @@ class Agent {
     const say = s => { const c = cleanTags(s).trim(); if (!plain(c)) return; said.push(c); this.emit('agent:text', { id, text: said.map(plain).join(' '), mood: (c.match(TAG_RE) || []).join('') }); job.say(c).catch(() => {}); };
     try {
       // En una llamada, lo primero es que la otra persona sepa con quién habla.
-      const hint = call && !this.met ? `es lo primero que dices en la llamada: saluda y cuenta en una frase, con gracia, que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que la llamada se está grabando' : ''}; luego pregunta con quién hablas` : text.startsWith('(') ? '' : nudge(text, this.history.length);
+      // La primera vez es un saludo fijo: sale al instante (la otra persona está diciendo «¿aló?») y siempre avisa.
+      const opener = call && !this.met && !this.greeted ? openerText(name, rec) : '';
+      const hint = call && !this.met ? `todavía no quedó claro con quién habla: dilo de nuevo en menos de quince palabras. Es lo primero que dices en la llamada: saluda y cuenta en una frase, con gracia, que eres el asistente de ${name}, una inteligencia artificial con su voz${rec ? ', y que la llamada se está grabando' : ''}; luego pregunta con quién hablas` : text.startsWith('(') ? '' : nudge(text, this.history.length);
       const tone = this.tone && !(call && !this.met) ? `el turno anterior fue en tono «${this.tone}»; usa otro si calza` : '';
       const think = (model, onText) => streamClaude(cfg.anthropicKey, buildAgentRequest({ name, notes, profile: cfg.profile || '', history: this.history, text, cue, hint: [hint, tone].filter(Boolean).join('. Además, '), call, rec, model }), onText, 20000);
       const onText = t => {
@@ -174,8 +178,9 @@ class Agent {
       const best = !this.noBest && cfg.talkModel; // el que mejor conversa; si la cuenta no lo tiene, el de siempre
       // Si el mejor no empieza en 3 s, contesta el rápido: un silencio largo suena peor que una respuesta sencilla.
       let old = false;
-      const guard = f => (best && best !== cfg.model ? Promise.race([f(t => { if (!old) onText(t); }), new Promise((_, r) => setTimeout(() => { if (!full) { old = true; r(new Error('tardó más de 3 s')); } }, 3000))]) : f(onText));
-      try { await guard(cb => think(best || cfg.model, cb)); this.slow = 0; }
+      const guard = f => (best && best !== cfg.model ? Promise.race([f(t => { if (!old) onText(t); }), new Promise((_, r) => setTimeout(() => { if (!full) { old = true; r(new Error('tardó demasiado')); } }, call ? 2200 : 3000))]) : f(onText));
+      if (opener) { full = opener; }
+      else try { await guard(cb => think(best || cfg.model, cb)); this.slow = 0; }
       catch (err) { if (!live()) return { cancelled: true }; if (!best || best === cfg.model || full) throw err; this.slow = (this.slow || 0) + 1; if (!/tardó/.test(err.message) || this.slow > 1) this.noBest = true; this.log(`${best} no respondió (${err.message}); sigo con ${cfg.model}`); await think(cfg.model, onText); }
       if (!live()) return { cancelled: true };
       const [list, tail] = splitSentences(full), rest = [...list.slice(sent), tail].join(' ').trim(); if (rest) say(rest);
@@ -198,7 +203,7 @@ class Agent {
   }
   cancel() { this.turn = -1; if (this.abort) this.abort.abort(); this.voice.cancel(); }
   /** Lo que de verdad se oyó de cada lado pasa a la memoria de la charla. */
-  remember(user, reply) { if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
+  remember(user, reply) { this.greeted = true; if (reply && !/—$/.test(reply)) this.met = true; if (user) this.history.push({ role: 'user', content: user }); if (user && reply) this.history.push({ role: 'assistant', content: reply }); else if (user) this.history.push({ role: 'assistant', content: '[…]' }); while (this.history.length > 60) this.history.splice(0, 2); }
   close() { this.cancel(); this.voice.close(); }
 }
-module.exports = { nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };
+module.exports = { openerText, nudge, Agent, DialogVoice, buildAgentRequest, splitSentences, cleanTags, plain, TAGS };

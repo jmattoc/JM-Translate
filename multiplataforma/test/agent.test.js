@@ -40,3 +40,8 @@ test('Asistente: la voz cambia de tono entre turnos y dentro de la respuesta', (
   assert.strictEqual(plain('[deep, low voice] Oye.'), 'Oye.');
   assert.match(buildAgentRequest({ text: 'a', model: 'm' }).system[0].text, /no es el mismo del turno anterior/);
 });
+test('Asistente en una llamada: el primer saludo es corto y siempre avisa', () => {
+  const { openerText } = require('../agent');
+  assert.match(openerText('Javier', true), /inteligencia artificial.*grabando/); assert.doesNotMatch(openerText('Javier', false), /grabando/);
+  assert.ok(plain(openerText('Javier', true)).split(' ').length <= 22);
+});
